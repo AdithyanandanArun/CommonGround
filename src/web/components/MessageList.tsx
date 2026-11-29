@@ -61,20 +61,20 @@ export function MessageList() {
         <div className={`message-row ${mine ? 'message-mine' : ''}`}>
           {!mine && <span className={`avatar avatar-small avatar-${['violet', 'orange', 'green', 'blue'][Math.max(0, state.members.findIndex((member) => member.id === message.memberId)) % 4]}`} aria-hidden="true">{author.split(/\s+/).map((part) => part[0]).slice(0, 2).join('')}</span>}
           <div className="message-stack"><article className={`voice-bubble ${mine ? 'bubble-mine' : ''}`}>
-            <div className="bubble-meta"><strong>{author}</strong>{message.kind !== 'chat' && <span className="intent-tag"><Sparkles size={12} />{t(kindKeys[message.kind])}</span>}</div>
+            <div className="bubble-meta"><strong>{author}</strong>{message.kind !== 'chat' && <span className="intent-tag"><Sparkles size={12} aria-hidden="true" />{t(kindKeys[message.kind])}</span>}</div>
             <div className="message-actions"><ListenButton text={shown} language={!original && translation ? state.me.language : message.language} />{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
             <p className="message-text" lang={!original && translation ? state.me.language : message.language}>{shown}</p>
-            <div className="translation-row"><span><Languages size={13} />{languageNames[message.language]}{untranslated && ` · ${t('untranslated')}`}</span>{translation && <button onClick={() => setOriginalIds((ids) => original ? ids.filter((id) => id !== message.id) : [...ids, message.id])}>{t(original ? 'showTranslation' : 'viewOriginal')}</button>}</div>
-          </article><time className="message-time" dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}{mine && <span className="double-check"> ✓</span>}</time></div>
+            <div className="translation-row"><span><Languages size={13} aria-hidden="true" />{languageNames[message.language]}{untranslated && ` · ${t('untranslated')}`}</span>{translation && <button type="button" onClick={() => setOriginalIds((ids) => original ? ids.filter((id) => id !== message.id) : [...ids, message.id])}>{t(original ? 'showTranslation' : 'viewOriginal')}</button>}</div>
+          </article><time className="message-time" dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}{mine && <span className="double-check" aria-hidden="true"> ✓</span>}</time></div>
         </div>
         </Fragment>
       })}
       {reopened.length > 0 && <article className="decision-card status-reopened change-summary">
-        <div className="decision-card-head"><Activity /><div><small>{t('kindChange')}</small><h2>{t('needsAttention')}</h2></div><span className="status-badge badge-reopened">{t('statusReopened')}</span></div>
-        <div className="impact-grid"><div><strong className="impact-label affected">{t('statusReopened')}</strong>{reopened.map((decision) => <p key={decision.id}><span className="node-dot coral" />{localizedDecision(decision, state.me.language).text}</p>)}</div><div><strong className="impact-label safe">{t('statusAgreed')}</strong>{standing.map((decision) => <p key={decision.id}><span className="node-dot green" />{localizedDecision(decision, state.me.language).text}</p>)}</div></div>
-        <button className="button button-primary" onClick={() => document.querySelector<HTMLTextAreaElement>('.voice-composer textarea')?.focus()}><MessageSquare />{t('conversation')}</button>
+        <div className="decision-card-head"><Activity aria-hidden="true" /><div><small>{t('kindChange')}</small><h2>{t('needsAttention')}</h2></div><span className="status-badge badge-reopened">{t('statusReopened')}</span></div>
+        <div className="impact-grid"><div><strong className="impact-label affected">{t('statusReopened')}</strong>{reopened.map((decision) => <p key={decision.id}><span className="node-dot coral" aria-hidden="true" />{localizedDecision(decision, state.me.language).text}</p>)}</div><div><strong className="impact-label safe">{t('statusAgreed')}</strong>{standing.map((decision) => <p key={decision.id}><span className="node-dot green" aria-hidden="true" />{localizedDecision(decision, state.me.language).text}</p>)}</div></div>
+        <button type="button" className="button button-primary" onClick={() => document.querySelector<HTMLTextAreaElement>('.voice-composer textarea')?.focus()}><MessageSquare aria-hidden="true" />{t('conversation')}</button>
       </article>}
     </div>
-    {awayFromBottom && <button className="new-messages" onClick={() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }); setAwayFromBottom(false) }}>{t('conversation')}</button>}
+    {awayFromBottom && <button type="button" className="new-messages" onClick={() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }); setAwayFromBottom(false) }}>{t('conversation')}</button>}
   </>
 }

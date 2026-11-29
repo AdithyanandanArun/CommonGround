@@ -86,11 +86,11 @@ export function DecisionCard({ decision }: Props) {
     {!!decision.waitingOn.length && <p className="detail-line"><strong>{t('waitingOn')}:</strong> {decision.waitingOn.map(decisionName).join('; ')}</p>}
     <div className="decision-actions">
       {decision.status !== 'withdrawn' && <>
-        <button className={`button vote-button ${ownVote === 'agree' ? 'selected' : ''}`} aria-pressed={ownVote === 'agree'} disabled={busy || !canVote || ownVote === 'agree'} onClick={() => void run(() => api.vote(decision.id, 'agree', version?.number ?? 1))}>{t('agree')}</button>
-        <button className={`button vote-button ${ownVote === 'object' ? 'selected' : ''}`} aria-pressed={ownVote === 'object'} disabled={busy || !canVote || ownVote === 'object'} onClick={() => void run(() => api.vote(decision.id, 'object', version?.number ?? 1))}>{t('object')}</button>
+        <button type="button" className={`button vote-button ${ownVote === 'agree' ? 'selected' : ''}`} aria-pressed={ownVote === 'agree'} disabled={busy || !canVote || ownVote === 'agree'} onClick={() => void run(() => api.vote(decision.id, 'agree', version?.number ?? 1))}>{t('agree')}</button>
+        <button type="button" className={`button vote-button ${ownVote === 'object' ? 'selected' : ''}`} aria-pressed={ownVote === 'object'} disabled={busy || !canVote || ownVote === 'object'} onClick={() => void run(() => api.vote(decision.id, 'object', version?.number ?? 1))}>{t('object')}</button>
       </>}
-      {decision.status === 'agreed' && decision.unacknowledged.includes(state.me.id) && version && <button className="button button-primary" onClick={() => void run(() => api.acknowledge(decision.id, version.number))}>{t('acknowledge')}</button>}
-      {state.me.id === decision.authorId && decision.status !== 'withdrawn' && <button className="button button-warn" onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}>{t('withdraw')}</button>}
+      {decision.status === 'agreed' && decision.unacknowledged.includes(state.me.id) && version && <button type="button" className="button button-primary" onClick={() => void run(() => api.acknowledge(decision.id, version.number))}>{t('acknowledge')}</button>}
+      {state.me.id === decision.authorId && decision.status !== 'withdrawn' && <button type="button" className="button button-warn" onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}>{t('withdraw')}</button>}
     </div>
     {canDialIn && number && <section className="dial-in" aria-labelledby={dialInHeadingId}>
       <h3 className="dial-in-title" id={dialInHeadingId}><PhoneCall aria-hidden="true" />{t('dialInTitle')}</h3>
@@ -109,7 +109,7 @@ export function DecisionCard({ decision }: Props) {
       {pinError && <p className="alert-banner dial-in-error" role="alert">{pinError}</p>}
     </section>}
     {recordings.length > 0 && <div className="recording-links"><strong><Link2 aria-hidden="true" />{t('original')}:</strong>{recordings.map((message) => <AudioButton key={message.id} src={api.audioUrl(message.id)} />)}</div>}
-    <button className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}<History aria-hidden="true" />{t('history')}</button>
+    <button type="button" className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}<History aria-hidden="true" />{t('history')}</button>
     {historyOpen && <ol className="history-list">{decision.versions.map((item) => <li key={item.number}><strong>{t('version')} {item.number}:</strong> {item.text}{item.reason && <span className="history-reason">{reasonText(item.reason)}</span>}</li>)}</ol>}
   </article>
 }
