@@ -9,6 +9,8 @@ import type {
   GroupState,
   JoinBody,
   Session,
+  TranscriptionBody,
+  TranscriptionResult,
   UpdateMeBody,
 } from '../../shared/api'
 import type { DialInPin } from './dialIn'
@@ -55,6 +57,7 @@ export function createApi(token: string) {
     createGroup: (groupName: string) => call<Session>('POST', '/groups', { groupName }),
     joinWithProfile: (inviteCode: string) => call<Session>('POST', '/join-with-profile', { inviteCode }),
     speech: (text: string, language: Language, rate: number, signal?: AbortSignal) => request<SpeechAudio>('POST', '/speech', { text, language, rate }, token, signal),
+    transcribe: (body: TranscriptionBody, signal?: AbortSignal) => request<TranscriptionResult>('POST', '/transcriptions', body, token, signal),
     state: () => call<GroupState>('GET', '/state'),
     draft: (body: DraftBody) => call<DraftResult>('POST', '/messages', body),
     confirm: (id: string, body: ConfirmBody) => call('POST', `/messages/${id}/confirm`, body),

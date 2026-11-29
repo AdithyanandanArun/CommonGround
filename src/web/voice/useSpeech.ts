@@ -17,6 +17,10 @@ export type Speech = {
   voices: SpeechSynthesisVoice[]
 }
 let activeStop: (() => void) | undefined
+/** Stops whichever speech hook instance is currently speaking, if any. */
+export function stopActiveSpeech(): void {
+  activeStop?.()
+}
 
 const voiceKey = (language: Language) => `common-ground.voice:${language}`
 export function setPreferredVoice(language: Language, name: string) {

@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { encodeWav, toBase64 } from './wav'
 
 const TARGET_RATE = 16000
-const MAX_SECONDS = 120
+const DEFAULT_MAX_SECONDS = 120
 const TIMESLICE_MS = 1000
 
+export type RecorderError = 'recordingFailed' | 'microphoneInUse'
 export type RecorderStatus = 'idle' | 'starting' | 'recording' | 'unavailable'
 
 export type Recorder = {
   status: RecorderStatus
   seconds: number
   clip?: string
-  error?: 'recordingFailed'
+  error?: RecorderError
   start: () => Promise<void>
   stop: () => Promise<string | undefined>
   cancel: () => void
@@ -23,6 +24,12 @@ type Session = {
   chunks: Blob[]
   tick: number
   cap: number
+}
+
+// Only one recorder may hold the microphone. A second start() reports microphoneInUse instead of taking over.
+let microphoneHolder: object | undefined
+function release(owner: object) {
+  if (microphoneHolder === owner) microphoneHolder = undefined
 }
 
 async function encodeClip(blob: Blob): Promise<string | undefined> {
@@ -64,8 +71,8 @@ async function finalize(session: Session, keep: boolean): Promise<string | undef
   return encodeClip(new Blob(chunks, { type: recorder.mimeType }))
 }
 
-export function useRecorder(): Recorder {
-  const [error, setError] = useState<'recordingFailed'>()
+export function useRecorder(maxSeconds = DEFAULT_MAX_SECONDS): Recorder {
+  const [error, setError] = useState<RecorderError>()
   const [clip, setClip] = useState<string>()
   const [status, setStatus] = useState<RecorderStatus>('idle')
   const [seconds, setSeconds] = useState(0)
@@ -73,12 +80,14 @@ export function useRecorder(): Recorder {
   const startingRef = useRef(false)
   const generationRef = useRef(0)
   const mountedRef = useRef(false)
+  const ownerRef = useRef<object>({})
   const pendingResultRef = useRef<Promise<string | undefined> | null>(null)
 
   const end = useCallback((keep: boolean): Promise<string | undefined> | undefined => {
     const session = sessionRef.current
     if (!session) return undefined
     sessionRef.current = null
+    release(ownerRef.current)
     window.clearInterval(session.tick)
     window.clearTimeout(session.cap)
     setStatus('idle')
@@ -91,6 +100,11 @@ export function useRecorder(): Recorder {
 
   const start = useCallback(async () => {
     if (sessionRef.current || startingRef.current) return
+    const owner = ownerRef.current
+    if (microphoneHolder && microphoneHolder !== owner) {
+      setError('microphoneInUse')
+      return
+    }
     const media: MediaDevices | undefined = globalThis.navigator?.mediaDevices
     if (!media?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setStatus('unavailable')
@@ -100,6 +114,7 @@ export function useRecorder(): Recorder {
     setClip(undefined)
     pendingResultRef.current = null
     const generation = ++generationRef.current
+    microphoneHolder = owner
     startingRef.current = true
     setError(undefined)
     setStatus('starting')
@@ -108,13 +123,16 @@ export function useRecorder(): Recorder {
       stream = await media.getUserMedia({ audio: true })
     } catch {
       startingRef.current = false
+      release(owner)
       if (generation === generationRef.current) setStatus('unavailable')
       return
     }
     startingRef.current = false
 
+    // Cancelled, unmounted, or stopped while the permission prompt was open: discard the late stream.
     if (generation !== generationRef.current || !mountedRef.current) {
       stream.getTracks().forEach((track) => track.stop())
+      release(owner)
       return
     }
 
@@ -123,6 +141,7 @@ export function useRecorder(): Recorder {
       recorder = new MediaRecorder(stream)
     } catch {
       stream.getTracks().forEach((track) => track.stop())
+      release(owner)
       setStatus('unavailable')
       return
     }
@@ -146,13 +165,13 @@ export function useRecorder(): Recorder {
     session.cap = window.setTimeout(() => {
       if (sessionRef.current !== session) return
       pendingResultRef.current = end(true) ?? null
-    }, MAX_SECONDS * 1000)
+    }, maxSeconds * 1000)
 
     sessionRef.current = session
     recorder.start(TIMESLICE_MS)
     setSeconds(0)
     setStatus('recording')
-  }, [end])
+  }, [end, maxSeconds])
 
   const stop = useCallback(async (): Promise<string | undefined> => {
     generationRef.current += 1
@@ -168,16 +187,22 @@ export function useRecorder(): Recorder {
     pendingResultRef.current = null
     setClip(undefined)
     setError(undefined)
+    if (startingRef.current) {
+      release(ownerRef.current)
+      setStatus('idle')
+    }
     void end(false)
   }, [end])
 
   useEffect(() => {
     mountedRef.current = true
+    const owner = ownerRef.current
     return () => {
       mountedRef.current = false
       generationRef.current += 1
       pendingResultRef.current = null
       void end(false)
+      release(owner)
     }
   }, [end])
 
