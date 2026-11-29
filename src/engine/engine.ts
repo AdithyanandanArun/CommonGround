@@ -69,19 +69,27 @@ export function agree(decision: Decision, memberId: string, at: string): Decisio
   return hasMajority(version) ? { ...updated, status: 'agreed' } : updated
 }
 
+// `spokenReason` is only passed for confirmed objections. It is kept on the vote and,
+// when the objection reopens the decision, becomes the new version's reason.
 export function object(
   decisions: Decision[],
   decisionId: string,
   memberId: string,
   at: string,
+  spokenReason?: string,
 ): Decision[] {
   const decision = findDecision(decisions, decisionId)
   assertActive(decision)
-  const version = castvote(currentVersion(decision), { memberId, choice: 'object', at })
+  const version = castvote(currentVersion(decision), {
+    memberId,
+    choice: 'object',
+    at,
+    ...(spokenReason ? { reason: spokenReason } : {}),
+  })
   const next = replaceDecision(decisions, replaceCurrent(decision, version))
 
   if (decision.status === 'agreed' && !hasMajority(version)) {
-    return reopen(next, decisionId, version.text, 'objection', at)
+    return reopen(next, decisionId, version.text, spokenReason ?? 'objection', at)
   }
   return next
 }

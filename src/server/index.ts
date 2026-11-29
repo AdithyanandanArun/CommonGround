@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { isE164 } from '../calls/vobiz'
 import { createApp } from './app'
 import { openDatabase } from './db'
 
@@ -12,11 +13,23 @@ const publicBaseUrl = process.env.PUBLIC_BASE_URL?.startsWith('https://')
   ? process.env.PUBLIC_BASE_URL
   : undefined
 
+// Inbound dial-in is enabled only when the number, the auth token that signs callbacks, and an
+// https PUBLIC_BASE_URL are all present. Supplier credentials stay server-side and are never returned.
+const inboundNumber = process.env.VOBIZ_INBOUND_NUMBER?.trim() ?? ''
+const inboundAuthToken = process.env.VOBIZ_AUTH_TOKEN?.trim() ?? ''
+const vobizInbound = inboundNumber && inboundAuthToken && publicBaseUrl
+  ? (isE164(inboundNumber) ? { number: inboundNumber, authToken: inboundAuthToken } : undefined)
+  : undefined
+if (inboundNumber && !vobizInbound) {
+  console.warn('Vobiz dial-in is disabled: check VOBIZ_INBOUND_NUMBER (E.164), VOBIZ_AUTH_TOKEN and PUBLIC_BASE_URL')
+}
+
 const db = openDatabase(join(dataDir, 'common-ground.db'))
 const { app, service } = await createApp({
   db,
   dataDir,
   publicBaseUrl,
+  vobizInbound,
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   sarvamApiKey: process.env.SARVAM_API_KEY,
   webDir: 'dist/web',

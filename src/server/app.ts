@@ -5,7 +5,8 @@ import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { WebSocket } from 'ws'
-import { gatherXml, sayAndHangupXml, verifyVobizSignature } from '../calls/vobiz'
+import { inboundFallbackXml, inboundResponseXml, type InboundTurn } from '../calls/inbound'
+import { gatherXml, sayAndHangupXml, verifyVobizCallback, verifyVobizSignature } from '../calls/vobiz'
 import { SETTING_KEYS, type SettingKey, type SocketEvent } from '../shared/api'
 import { HttpError, badRequest, forbidden } from './errors'
 import { createService, type ServiceOptions } from './service'
@@ -324,6 +325,84 @@ export async function createApp(options: AppOptions) {
 
   app.post<IdParams>('/api/vobiz/:id/hangup', async (request) => {
     service.hangUp(vobizCall(request))
+    return ok
+  })
+
+  // Authenticated PIN for the member's own dial-in call. Returned once; only a salted digest is stored.
+  app.post<IdParams>('/api/decisions/:id/dial-in-pin', strict, async (request, reply) => {
+    const member = me(request)
+    const body = request.body === undefined ? {} : validate.asBody(request.body)
+    const version = body.version === undefined ? undefined : validate.versionNumber(body.version)
+    reply.header('cache-control', 'no-store')
+    return service.issueDialInPin(member, request.params.id, version)
+  })
+
+  // Inbound dial-in callbacks (Vobiz answer_url / hangup_url). Each request must carry a valid
+  // X-Vobiz-Signature (V1, form parameters) plus an X-Vobiz-Signature-V3 or -V2 nonce signature.
+  // Answer opens the call; each Gather answers on its own signed /turn/<n> path (see inboundTurnUrl).
+  const inboundCallback = (request: FastifyRequest) => {
+    const config = service.inboundConfig
+    if (!config) throw new HttpError(404, 'Not found')
+    const params = (request.body ?? {}) as Record<string, string>
+    const header = (name: string) => {
+      const value = request.headers[name]
+      return typeof value === 'string' ? value : undefined
+    }
+    const valid = verifyVobizCallback({
+      authToken: config.authToken,
+      url: `${config.baseUrl}${request.url.split('?')[0]}`,
+      params,
+      headers: {
+        signature: header('x-vobiz-signature'),
+        signatureV2: header('x-vobiz-signature-v2'),
+        nonceV2: header('x-vobiz-signature-v2-nonce'),
+        signatureV3: header('x-vobiz-signature-v3'),
+        nonceV3: header('x-vobiz-signature-v3-nonce'),
+      },
+    })
+    if (!valid) throw forbidden('Invalid signature')
+    return { config, params }
+  }
+  const inboundField = (params: Record<string, string>, key: string): string => {
+    const value = params[key]
+    return typeof value === 'string' ? value.trim() : ''
+  }
+
+  // `turn` is undefined on the answer URL and the Gather number on a turn URL. A turn URL that does
+  // not carry a valid number is treated as unknown, which can only produce a stale re-prompt or a goodbye.
+  const inboundStep = (request: FastifyRequest, reply: FastifyReply, turn: number | undefined) => {
+    const { config, params } = inboundCallback(request)
+    const callUuid = inboundField(params, 'CallUUID')
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(callUuid)) throw badRequest('Invalid call')
+    let result: InboundTurn
+    try {
+      result = service.inboundTurn({
+        callUuid,
+        event: inboundField(params, 'Event'),
+        to: inboundField(params, 'To'),
+        digits: inboundField(params, 'Digits'),
+        speech: inboundField(params, 'Speech'),
+        turn,
+      })
+    } catch (error) {
+      // Never log the caller's digits or speech. Fail to a safe spoken goodbye with a 200 so Vobiz does not retry.
+      console.error('Inbound voice turn failed', error instanceof Error ? error.name : 'unknown')
+      return xml(reply, inboundFallbackXml())
+    }
+    return xml(reply, inboundResponseXml(result, config.baseUrl))
+  }
+
+  app.post('/api/vobiz/inbound/answer', async (request, reply) => inboundStep(request, reply, undefined))
+
+  app.post<{ Params: { turn: string } }>('/api/vobiz/inbound/turn/:turn', async (request, reply) => {
+    const raw = request.params.turn
+    return inboundStep(request, reply, /^\d{1,6}$/.test(raw) ? Number(raw) : -1)
+  })
+
+  app.post('/api/vobiz/inbound/hangup', async (request) => {
+    const { params } = inboundCallback(request)
+    const callUuid = inboundField(params, 'CallUUID')
+    if (/^[A-Za-z0-9_-]{1,80}$/.test(callUuid)) service.hangUpInbound(callUuid)
     return ok
   })
 

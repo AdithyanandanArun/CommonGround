@@ -35,8 +35,29 @@ function speak(text: string, language: Language): string {
   return `<Speak language="${providerLanguage}" voice="WOMAN">${escapeXml(text)}</Speak>`
 }
 
-export function gatherXml(input: { action: string; text: string; language: Language }): string {
-  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="dtmf" numDigits="1" executionTimeout="10">${speak(input.text, input.language)}</Gather></Response>`
+export function gatherXml(input: {
+  action: string
+  text: string
+  language: Language
+  numDigits?: number
+  executionTimeout?: number
+}): string {
+  const numDigits = input.numDigits ?? 1
+  const executionTimeout = input.executionTimeout ?? 10
+  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="dtmf" numDigits="${numDigits}" executionTimeout="${executionTimeout}">${speak(input.text, input.language)}</Gather></Response>`
+}
+
+// Speech Gather: the transcript arrives in the action callback's `Speech` field.
+// The recognition language is a provider code (for example en-IN), not a Language.
+export function gatherSpeechXml(input: {
+  action: string
+  text: string
+  language: Language
+  speechLanguage: string
+  executionTimeout?: number
+}): string {
+  const executionTimeout = input.executionTimeout ?? 20
+  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="speech" language="${escapeXml(input.speechLanguage)}" speechEndTimeout="auto" executionTimeout="${executionTimeout}">${speak(input.text, input.language)}</Gather></Response>`
 }
 
 export function sayAndHangupXml(input: { text: string; language: Language }): string {
@@ -89,28 +110,87 @@ export async function startVobizCall(input: {
   return { requestId }
 }
 
+// Vobiz signs callback URLs without the query string: scheme, host and path only.
+function callbackBaseUrl(url: string): string | undefined {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return undefined
+  }
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
+const NONCE = /^[A-Za-z0-9._-]{1,128}$/
+
+function digestMatches(algorithm: 'sha1' | 'sha256', key: string, message: string, signature: string): boolean {
+  if (!key || !signature || !BASE64.test(signature)) return false
+  const expected = createHmac(algorithm, key).update(message).digest()
+  const provided = Buffer.from(signature, 'base64')
+  return provided.length === expected.length && timingSafeEqual(provided, expected)
+}
+
+// V1 covers every decoded form field, sorted by name: baseURL + "k1=v1&k2=v2".
+function v1Message(baseUrl: string, params: Record<string, string>): string {
+  const paramString = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&')
+  return baseUrl + paramString
+}
+
 export function verifyVobizSignature(input: {
   authToken: string
   url: string
   params: Record<string, string>
   signature: string
 }): boolean {
-  if (!input.authToken || !input.signature) return false
-  let baseUrl: string
-  try {
-    const parsed = new URL(input.url)
-    baseUrl = `${parsed.origin}${parsed.pathname}`
-  } catch {
-    return false
+  const baseUrl = callbackBaseUrl(input.url)
+  if (!baseUrl) return false
+  return digestMatches('sha1', input.authToken, v1Message(baseUrl, input.params), input.signature)
+}
+
+export type VobizCallbackHeaders = {
+  signature?: string
+  signatureV2?: string
+  nonceV2?: string
+  signatureV3?: string
+  nonceV3?: string
+}
+
+// Accepts a callback only when the V1 form-parameter signature is valid AND a nonce-based
+// V3 or V2 signature proves the origin. The V1 check is required because the handler acts on
+// Digits and Speech. Nonce replay is not tracked here; the call state machine makes every
+// step single-use, so a replayed callback cannot advance or repeat a decision change.
+export function verifyVobizCallback(input: {
+  authToken: string
+  url: string
+  params: Record<string, string>
+  headers: VobizCallbackHeaders
+}): boolean {
+  const baseUrl = callbackBaseUrl(input.url)
+  if (!baseUrl || !input.authToken) return false
+  if (!digestMatches('sha1', input.authToken, v1Message(baseUrl, input.params), input.headers.signature ?? '')) return false
+  const v3 = input.headers.nonceV3 && NONCE.test(input.headers.nonceV3)
+    ? digestMatches('sha256', input.authToken, `${baseUrl}.${input.headers.nonceV3}`, input.headers.signatureV3 ?? '')
+    : false
+  const v2 = input.headers.nonceV2 && NONCE.test(input.headers.nonceV2)
+    ? digestMatches('sha256', input.authToken, `${baseUrl}${input.headers.nonceV2}`, input.headers.signatureV2 ?? '')
+    : false
+  return v3 || v2
+}
+
+// Produces the headers Vobiz would send for a callback. Used by tests and for driving
+// signed callbacks against a local or Docker instance.
+export function signVobizCallback(input: {
+  authToken: string
+  url: string
+  params: Record<string, string>
+  nonce: string
+}): Record<string, string> {
+  const baseUrl = callbackBaseUrl(input.url)
+  if (!baseUrl) throw new Error('Callback URL must be absolute')
+  if (!NONCE.test(input.nonce)) throw new Error('Invalid nonce')
+  return {
+    'x-vobiz-signature': createHmac('sha1', input.authToken).update(v1Message(baseUrl, input.params)).digest('base64'),
+    'x-vobiz-signature-v3': createHmac('sha256', input.authToken).update(`${baseUrl}.${input.nonce}`).digest('base64'),
+    'x-vobiz-signature-v3-nonce': input.nonce,
   }
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(input.signature)) return false
-  const paramString = Object.keys(input.params).sort().map((key) => `${key}=${input.params[key]}`).join('&')
-  const expected = createHmac('sha1', input.authToken).update(baseUrl + paramString).digest()
-  let provided: Buffer
-  try {
-    provided = Buffer.from(input.signature, 'base64')
-  } catch {
-    return false
-  }
-  return provided.length === expected.length && timingSafeEqual(provided, expected)
 }

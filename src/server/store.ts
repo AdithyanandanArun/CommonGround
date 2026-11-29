@@ -54,6 +54,42 @@ export type CallRow = {
 
 export type StoredDecision = { decision: Decision; authorId: string; languages: Language[] }
 
+// Stores only a salted digest of the PIN; the plain PIN is returned once and never persisted.
+export type DialInPinRow = {
+  id: string
+  groupId: string
+  memberId: string
+  decisionId: string
+  version: number
+  salt: string
+  digest: string
+  expiresAt: string
+  createdAt: string
+}
+
+export type DialInCallRow = {
+  callUuid: string
+  groupId?: string
+  memberId?: string
+  decisionId?: string
+  version?: number
+  pinId?: string
+  language: 'en' | 'hi'
+  step: 'pin' | 'plan' | 'speech' | 'confirm' | 'done'
+  status: 'active' | 'done'
+  outcome?: string
+  pinTries: number
+  strikes: number
+  retries: number
+  turns: number
+  // The Gather the caller is answering now. Only a callback for this turn may advance the call.
+  turn: number
+  reason?: string
+  startedAt: string
+  expiresAt: string
+  updatedAt: string
+}
+
 type Row = Record<string, any>
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -107,6 +143,40 @@ export function createStore(db: DatabaseSync) {
     provider: row.provider,
     prompt: row.prompt,
     notBefore: row.not_before,
+    updatedAt: row.updated_at,
+  })
+
+  const toDialInPin = (row: Row): DialInPinRow => ({
+    id: row.id,
+    groupId: row.group_id,
+    memberId: row.member_id,
+    decisionId: row.decision_id,
+    version: row.version,
+    salt: row.salt,
+    digest: row.digest,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+  })
+
+  const toDialInCall = (row: Row): DialInCallRow => ({
+    callUuid: row.call_uuid,
+    groupId: row.group_id ?? undefined,
+    memberId: row.member_id ?? undefined,
+    decisionId: row.decision_id ?? undefined,
+    version: row.version ?? undefined,
+    pinId: row.pin_id ?? undefined,
+    language: row.language,
+    step: row.step,
+    status: row.status,
+    outcome: row.outcome ?? undefined,
+    pinTries: row.pin_tries,
+    strikes: row.strikes,
+    retries: row.retries,
+    turns: row.turns,
+    turn: row.turn,
+    reason: row.reason ?? undefined,
+    startedAt: row.started_at,
+    expiresAt: row.expires_at,
     updatedAt: row.updated_at,
   })
 
@@ -437,6 +507,90 @@ export function createStore(db: DatabaseSync) {
         JSON.stringify(detail),
         at,
       ),
+
+    insertDialInPin: (pin: DialInPinRow) =>
+      run(
+        'insert into dial_in_pins (id, group_id, member_id, decision_id, version, salt, digest, expires_at, closed_at, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, null, ?)',
+        pin.id,
+        pin.groupId,
+        pin.memberId,
+        pin.decisionId,
+        pin.version,
+        pin.salt,
+        pin.digest,
+        pin.expiresAt,
+        pin.createdAt,
+      ),
+
+    openDialInPins: (at: string): DialInPinRow[] =>
+      all('select * from dial_in_pins where closed_at is null and expires_at > ?', at).map(toDialInPin),
+
+    closeDialInPins: (memberId: string, decisionId: string, at: string) =>
+      run(
+        'update dial_in_pins set closed_at = ? where member_id = ? and decision_id = ? and closed_at is null',
+        at,
+        memberId,
+        decisionId,
+      ),
+
+    closeDialInPin: (id: string, at: string) =>
+      run('update dial_in_pins set closed_at = ? where id = ? and closed_at is null', at, id),
+
+    dialInCall: (callUuid: string): DialInCallRow | undefined => {
+      const row = get('select * from dial_in_calls where call_uuid = ?', callUuid)
+      return row && toDialInCall(row)
+    },
+
+    insertDialInCall: (call: DialInCallRow) =>
+      run(
+        'insert into dial_in_calls (call_uuid, group_id, member_id, decision_id, version, pin_id, language, step, status, outcome, pin_tries, strikes, retries, turns, turn, reason, started_at, expires_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        call.callUuid,
+        call.groupId ?? null,
+        call.memberId ?? null,
+        call.decisionId ?? null,
+        call.version ?? null,
+        call.pinId ?? null,
+        call.language,
+        call.step,
+        call.status,
+        call.outcome ?? null,
+        call.pinTries,
+        call.strikes,
+        call.retries,
+        call.turns,
+        call.turn,
+        call.reason ?? null,
+        call.startedAt,
+        call.expiresAt,
+        call.updatedAt,
+      ),
+
+    updateDialInCall: (call: DialInCallRow) =>
+      run(
+        'update dial_in_calls set group_id = ?, member_id = ?, decision_id = ?, version = ?, pin_id = ?, language = ?, step = ?, status = ?, outcome = ?, pin_tries = ?, strikes = ?, retries = ?, turns = ?, turn = ?, reason = ?, updated_at = ? where call_uuid = ?',
+        call.groupId ?? null,
+        call.memberId ?? null,
+        call.decisionId ?? null,
+        call.version ?? null,
+        call.pinId ?? null,
+        call.language,
+        call.step,
+        call.status,
+        call.outcome ?? null,
+        call.pinTries,
+        call.strikes,
+        call.retries,
+        call.turns,
+        call.turn,
+        call.reason ?? null,
+        call.updatedAt,
+        call.callUuid,
+      ),
+
+    deleteDialInBefore: (before: string) => {
+      run('delete from dial_in_pins where expires_at < ?', before)
+      run('delete from dial_in_calls where started_at < ?', before)
+    },
   }
 }
 

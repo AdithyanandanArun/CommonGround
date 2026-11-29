@@ -119,7 +119,12 @@ export type GroupState = {
   calls: CallView[]
   notifications: NotificationView[]
   integrations: IntegrationView[]
+  // Present only when the server has an inbound Vobiz number configured (E.164).
+  dialInNumber?: string
 }
+
+// Short-lived, single-use PIN a member reads out in their own dial-in call.
+export type DialInPin = { pin: string; expiresAt: string }
 
 export type ProfileView = { id: string; name: string; language: Language }
 

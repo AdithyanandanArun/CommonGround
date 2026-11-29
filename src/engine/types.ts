@@ -21,6 +21,7 @@ export type Vote = {
     memberId:string
     choice:VoteChoice
     at:string
+    reason?:string
 }
 export type Acknowledgement = {
     memberId:string

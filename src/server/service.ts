@@ -6,7 +6,20 @@ import { SarvamError, synthesizeWithSarvam, transcribeWithSarvam } from '../adap
 import { interpret } from '../adapters/interpreter'
 import { translate } from '../adapters/translate'
 import { transcribeWithWispr } from '../adapters/wispr'
+import {
+  INBOUND_CALL_TTL_MS,
+  INBOUND_MAX_PIN_TRIES,
+  INBOUND_MAX_RETRIES,
+  INBOUND_MAX_STRIKES,
+  INBOUND_MAX_TURNS,
+  INBOUND_PIN_TTL_MS,
+  inboundCopy,
+  normalizeReason,
+  speakLanguageOf,
+  type InboundTurn,
+} from '../calls/inbound'
 import { ivrDigit, ivrPrompt, type IvrResult } from '../calls/ivr'
+import { generatePin, isPinShape, newPinSalt, pinDigest, pinMatches } from '../calls/pin'
 import { MAX_ATTEMPTS, dueCalls, isQuietHours, planCalls, timedOut } from '../calls/policy'
 import { callScripts } from '../calls/scripts'
 import { canSpeak, isE164, startVobizCall } from '../calls/vobiz'
@@ -29,6 +42,7 @@ import {
   LANGUAGES,
   type ConfirmBody,
   type DecisionView,
+  type DialInPin,
   type DraftResult,
   type GroupState,
   type IntegrationView,
@@ -40,7 +54,15 @@ import {
 } from '../shared/api'
 import { transaction } from './db'
 import { badRequest, conflict, forbidden, notFound } from './errors'
-import { createStore, type CallRow, type MemberRow, type MessageRow, type StoredDecision } from './store'
+import {
+  createStore,
+  type CallRow,
+  type DialInCallRow,
+  type DialInPinRow,
+  type MemberRow,
+  type MessageRow,
+  type StoredDecision,
+} from './store'
 
 export type ServiceOptions = {
   db: DatabaseSync
@@ -49,11 +71,16 @@ export type ServiceOptions = {
   sarvamApiKey?: string
   sarvamFetch?: typeof fetch
   publicBaseUrl?: string
+  // Inbound Vobiz dial-in. Needs publicBaseUrl as well; the auth token verifies callbacks.
+  vobizInbound?: { number: string; authToken: string }
   callDelayMs?: number
   now?: () => Date
   onChange?: (groupId: string) => void
   isOnline?: (memberId: string) => boolean
 }
+
+// `turn` is the number of the Gather being answered; undefined for the answer URL, which opens the call.
+export type InboundInput = { callUuid: string; event: string; to: string; digits: string; speech: string; turn?: number }
 
 const MAX_MEMBERS = 30
 const SIMULATED_RING_MS = 15 * 60 * 1000
@@ -252,6 +279,7 @@ export function createService(options: ServiceOptions) {
     decisionId: string,
     choice: 'agree' | 'object',
     version: number | undefined,
+    spokenReason?: string,
   ): void {
     const stored = loadDecisions(member.groupId)
     const decisions = stored.map((entry) => entry.decision)
@@ -269,10 +297,16 @@ export function createService(options: ServiceOptions) {
     const after =
       choice === 'agree'
         ? decisions.map((entry) => (entry.id === decisionId ? agree(entry, member.id, at) : entry))
-        : object(decisions, decisionId, member.id, at)
+        : object(decisions, decisionId, member.id, at, spokenReason)
     const language = stored.find((entry) => entry.decision.id === decisionId)?.languages.at(-1)
     persist(stored, after, language ?? member.language, decisionId)
-    store.event(member.groupId, member.id, choice, { decisionId, version: current.number }, at)
+    store.event(
+      member.groupId,
+      member.id,
+      choice,
+      { decisionId, version: current.number, ...(spokenReason ? { reason: spokenReason } : {}) },
+      at,
+    )
   }
 
   function applyConfirmation(member: MemberRow, message: MessageRow, body: ConfirmBody): void {
@@ -346,6 +380,260 @@ export function createService(options: ServiceOptions) {
     store.event(groupId, member.id, body.kind, { messageId: message.id, decisionId }, at)
   }
 
+  const inbound = options.vobizInbound && publicBaseUrl
+    ? {
+        number: options.vobizInbound.number,
+        authToken: options.vobizInbound.authToken,
+        baseUrl: publicBaseUrl.replace(/\/+$/, ''),
+      }
+    : undefined
+
+  function memberIn(groupId: string, memberId: string): MemberRow | undefined {
+    return store.members(groupId).find((entry) => entry.id === memberId)
+  }
+
+  // A decision is open for dial-in only while it is agreed with settled dependencies,
+  // the expected version is still current, and the member is eligible to vote on it.
+  function liveDecision(groupId: string, memberId: string, decisionId: string, version: number): StoredDecision | undefined {
+    const stored = loadDecisions(groupId)
+    const entry = stored.find((item) => item.decision.id === decisionId)
+    if (!entry) return undefined
+    const { decision } = entry
+    const current = currentVersion(decision)
+    if (decision.status !== 'agreed' || current.number !== version) return undefined
+    if (!dependenciesSettled(decision, stored.map((item) => item.decision))) return undefined
+    if (!current.eligibleMemberIds.includes(memberId)) return undefined
+    return entry
+  }
+
+  function issueDialInPin(member: MemberRow, decisionId: string, version: number | undefined): DialInPin {
+    if (!inbound) throw conflict('Phone entry is not set up on this server yet')
+    const stored = loadDecisions(member.groupId)
+    const entry = stored.find((item) => item.decision.id === decisionId)
+    if (!entry) throw notFound('Decision not found')
+    const { decision } = entry
+    const current = currentVersion(decision)
+    if (decision.status === 'withdrawn') throw conflict('This decision was withdrawn')
+    if (decision.status !== 'agreed') throw conflict('Phone entry opens once this decision is agreed')
+    if (version !== undefined && version !== current.number) {
+      throw conflict('This decision has changed. Please check it again.')
+    }
+    if (!dependenciesSettled(decision, stored.map((item) => item.decision))) {
+      throw conflict('Wait until the decisions this one depends on are agreed')
+    }
+    if (!current.eligibleMemberIds.includes(member.id)) {
+      throw forbidden('You joined after this decision was proposed')
+    }
+    const at = now()
+    const iso = at.toISOString()
+    const open = store.openDialInPins(iso)
+    let pin = generatePin()
+    while (open.some((row) => pinMatches(row, pin))) pin = generatePin()
+    const salt = newPinSalt()
+    const expiresAt = new Date(at.getTime() + INBOUND_PIN_TTL_MS).toISOString()
+    // Reissuing closes any earlier PIN for this member and decision. The PIN itself is never logged or stored.
+    transaction(db, () => {
+      store.closeDialInPins(member.id, decisionId, iso)
+      store.insertDialInPin({
+        id: randomUUID(),
+        groupId: member.groupId,
+        memberId: member.id,
+        decisionId,
+        version: current.number,
+        salt,
+        digest: pinDigest(salt, pin),
+        expiresAt,
+        createdAt: iso,
+      })
+      store.event(member.groupId, member.id, 'dial_in_pin', { decisionId, version: current.number }, iso)
+    })
+    return { pin, expiresAt }
+  }
+
+  function dialInPlanText(session: DialInCallRow): string {
+    const entry = loadDecisions(session.groupId ?? '').find((item) => item.decision.id === session.decisionId)
+    if (!entry) return ''
+    return textIn(currentVersion(entry.decision).text, entry.languages.at(-1) ?? 'en', session.language)
+  }
+
+  function dialInPrompt(session: DialInCallRow, prefix = ''): InboundTurn {
+    const copy = inboundCopy[session.language]
+    const turn = session.turn
+    if (session.step === 'pin') return { kind: 'pin', say: `${prefix}${inboundCopy.en.pinPrompt}`, turn }
+    if (session.step === 'plan') {
+      return { kind: 'dtmf', digits: 1, language: session.language, say: prefix + copy.plan(dialInPlanText(session)), turn }
+    }
+    if (session.step === 'speech') return { kind: 'speech', language: session.language, say: prefix + copy.speechPrompt, turn }
+    return { kind: 'dtmf', digits: 1, language: session.language, say: prefix + copy.readBack(session.reason ?? ''), turn }
+  }
+
+  function sameDialledNumber(dialled: string, configured: string): boolean {
+    if (!dialled) return true
+    return dialled.replace(/\D/g, '') === configured.replace(/\D/g, '')
+  }
+
+  // One callback from Vobiz. Only the Gather that is currently open (session.turn) can advance
+  // the call. A late, replayed or duplicated callback re-asks the open question and changes
+  // nothing, so an old plan keypress cannot trigger a retry and an old speech result cannot
+  // be consumed after the caller has moved on. Nothing is recorded until the objection is
+  // confirmed with 1 on the read-back.
+  function inboundTurn(input: InboundInput): InboundTurn {
+    if (!inbound) throw notFound('Not found')
+    if (!sameDialledNumber(input.to, inbound.number)) {
+      return { kind: 'hangup', say: inboundCopy.en.wrongNumber, language: 'en' }
+    }
+    const effect: { groupId?: string } = {}
+    const handle = (): InboundTurn => {
+      const at = now()
+      const iso = at.toISOString()
+      const existing = store.dialInCall(input.callUuid)
+      if (!existing) {
+        // Only the answer URL opens a call. A turn callback for an unknown call creates nothing.
+        if (input.turn !== undefined) return { kind: 'hangup', say: inboundCopy.en.failure, language: 'en' }
+        const opened: DialInCallRow = {
+          callUuid: input.callUuid,
+          language: 'en',
+          step: 'pin',
+          status: 'active',
+          turn: 1,
+          pinTries: 0,
+          strikes: 0,
+          retries: 0,
+          turns: 0,
+          startedAt: iso,
+          expiresAt: new Date(at.getTime() + INBOUND_CALL_TTL_MS).toISOString(),
+          updatedAt: iso,
+        }
+        store.insertDialInCall(opened)
+        return dialInPrompt(opened)
+      }
+      const session = existing
+      const save = () => store.updateDialInCall({ ...session, updatedAt: iso })
+      const end = (outcome: string, say: string): InboundTurn => {
+        session.status = 'done'
+        session.step = 'done'
+        session.outcome = outcome
+        save()
+        return { kind: 'hangup', say, language: session.language }
+      }
+      // The answered Gather is spent, so the next prompt is a new turn with its own path.
+      const reprompt = (prefix: string): InboundTurn => {
+        session.turn += 1
+        save()
+        return dialInPrompt(session, prefix)
+      }
+      const strike = (prefix: string): InboundTurn => {
+        session.strikes += 1
+        if (session.strikes > INBOUND_MAX_STRIKES) return end('silent', inboundCopy[session.language].goodbye)
+        return reprompt(`${prefix} `)
+      }
+
+      if (session.status === 'done') {
+        return { kind: 'hangup', say: inboundCopy[session.language].goodbye, language: session.language }
+      }
+      // Stale, replayed or duplicate: the answer URL on an open call, or a turn that is no longer open.
+      // Nothing is read or changed; the open question is asked again on its current path.
+      if (input.turn !== session.turn) return dialInPrompt(session)
+      if (at.getTime() >= Date.parse(session.expiresAt)) return end('expired', inboundCopy[session.language].limit)
+      session.turns += 1
+      if (session.turns > INBOUND_MAX_TURNS) return end('limit', inboundCopy[session.language].limit)
+
+      const digits = input.digits.trim()
+      const spoken = normalizeReason(input.speech)
+      if (session.step === 'pin') {
+        if (!digits) return strike(inboundCopy.en.silent)
+        const match = isPinShape(digits)
+          ? store.openDialInPins(iso).find((row) => pinMatches(row, digits))
+          : undefined
+        if (!match) {
+          session.pinTries += 1
+          if (session.pinTries >= INBOUND_MAX_PIN_TRIES) return end('pin_locked', inboundCopy.en.pinLocked)
+          return reprompt(`${inboundCopy.en.pinWrong} `)
+        }
+        // One-time use: the PIN is closed on the first match, whatever the decision's state now is.
+        store.closeDialInPin(match.id, iso)
+        const member = memberIn(match.groupId, match.memberId)
+        session.groupId = match.groupId
+        session.memberId = match.memberId
+        session.decisionId = match.decisionId
+        session.version = match.version
+        session.pinId = match.id
+        session.language = speakLanguageOf(member?.language ?? 'en')
+        if (!member || !liveDecision(match.groupId, match.memberId, match.decisionId, match.version)) {
+          return end('stale', inboundCopy[session.language].stale)
+        }
+        session.step = 'plan'
+        session.strikes = 0
+        return reprompt('')
+      }
+
+      if (!session.groupId || !session.memberId || !session.decisionId || session.version === undefined) {
+        return end('failure', inboundCopy[session.language].failure)
+      }
+      const { groupId, memberId, decisionId, version } = session
+      const member = memberIn(groupId, memberId)
+      if (!member || !liveDecision(groupId, memberId, decisionId, version)) {
+        return end('stale', inboundCopy[session.language].stale)
+      }
+      const copy = inboundCopy[session.language]
+
+      if (session.step === 'plan') {
+        if (digits === '1') {
+          recordAcknowledgement(member, decisionId, version, 'call')
+          effect.groupId = groupId
+          return end('acknowledged', copy.heard)
+        }
+        if (digits === '2') {
+          session.step = 'speech'
+          session.strikes = 0
+          return reprompt('')
+        }
+        return strike(digits ? copy.invalid : copy.silent)
+      }
+
+      if (session.step === 'speech') {
+        if (!spoken) return strike(copy.silent)
+        session.reason = spoken
+        session.step = 'confirm'
+        session.strikes = 0
+        return reprompt('')
+      }
+
+      // confirm: the read-back is the only point where the objection changes anything.
+      if (digits === '1') {
+        if (!session.reason) return end('failure', copy.failure)
+        castVote(member, decisionId, 'object', version, session.reason)
+        effect.groupId = groupId
+        return end('objected', copy.objected)
+      }
+      if (digits === '2') {
+        if (session.retries >= INBOUND_MAX_RETRIES) return end('declined', copy.noObjection)
+        session.retries += 1
+        session.step = 'speech'
+        session.reason = undefined
+        session.strikes = 0
+        return reprompt('')
+      }
+      return strike(digits ? copy.invalid : copy.silent)
+    }
+
+    const turn = transaction(db, () => {
+      const result = handle()
+      if (effect.groupId) deliver(effect.groupId)
+      return result
+    })
+    if (effect.groupId) changed(effect.groupId)
+    return turn
+  }
+
+  function hangUpInbound(callUuid: string): void {
+    transaction(db, () => {
+      const session = store.dialInCall(callUuid)
+      if (!session || session.status === 'done') return
+      store.updateDialInCall({ ...session, status: 'done', step: 'done', outcome: 'hangup', updatedAt: stamp() })
+    })
+  }
+
   function viewMessage(row: MessageRow): MessageView {
     const { groupId: _groupId, ...view } = row
     return { ...view, translations: store.translations(row.text) }
@@ -390,6 +678,7 @@ export function createService(options: ServiceOptions) {
         })),
       notifications: store.notifications(member.id),
       integrations: integrations(group.id),
+      ...(inbound ? { dialInNumber: inbound.number } : {}),
     }
   }
 
@@ -906,6 +1195,11 @@ export function createService(options: ServiceOptions) {
     hangUp,
     callContext,
 
+    inboundConfig: inbound,
+    issueDialInPin,
+    inboundTurn,
+    hangUpInbound,
+
     goodbye(call: CallRow, result: IvrResult): string {
       const language = callContext(call).member.language
       return result.say || callScripts[language].acknowledged
@@ -930,6 +1224,7 @@ export function createService(options: ServiceOptions) {
         for (const id of store.audioIds(groupId)) await rm(audioPath(id), { force: true })
         store.deleteGroup(groupId)
       }
+      store.deleteDialInBefore(before)
     },
 
     async createDemo(): Promise<Session[]> {

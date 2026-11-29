@@ -58,6 +58,20 @@ create table if not exists events (
   id integer primary key autoincrement, group_id text not null references groups(id) on delete cascade,
   member_id text, type text not null, detail text not null, created_at text not null
 );
+create table if not exists dial_in_pins (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  member_id text not null, decision_id text not null, version integer not null,
+  salt text not null, digest text not null, expires_at text not null, closed_at text,
+  created_at text not null
+);
+create index if not exists dial_in_pins_open on dial_in_pins(closed_at, expires_at);
+create table if not exists dial_in_calls (
+  call_uuid text primary key, group_id text, member_id text, decision_id text, version integer,
+  pin_id text, language text not null default 'en', step text not null, status text not null,
+  outcome text, pin_tries integer not null default 0, strikes integer not null default 0,
+  retries integer not null default 0, turns integer not null default 0, turn integer not null default 1,
+  reason text, started_at text not null, expires_at text not null, updated_at text not null
+);
 `
 
 export function openDatabase(path: string): DatabaseSync {
@@ -72,6 +86,10 @@ export function openDatabase(path: string): DatabaseSync {
     db.exec('update members set profile_id = id where profile_id is null')
   }
   db.exec('create index if not exists members_profile on members(profile_id)')
+  const callColumns = db.prepare('pragma table_info(dial_in_calls)').all() as { name: string }[]
+  if (!callColumns.some((column) => column.name === 'turn')) {
+    db.exec('alter table dial_in_calls add column turn integer not null default 1')
+  }
   db.exec('create table if not exists schema_migrations (id text primary key)')
   if (!db.prepare('select id from schema_migrations where id = ?').get('english_member_preferences_v1')) {
     transaction(db, () => {
