@@ -202,19 +202,15 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   animation: rise-in var(--drawer-time) var(--ease) both;
 }
 
-/* ---------- App shell: warm cream page, floating card ---------- */
+/* ---------- Viewport workspace ---------- */
 .app-shell {
-  height: 100dvh; position: relative; display: grid; place-items: center; overflow: hidden; padding: 22px;
-  background: var(--paper);
+  height: 100dvh;
 }
 .messenger {
-  position: relative; z-index: 1; width: min(1640px, 100%); height: calc(100dvh - 44px);
+  position: relative; z-index: 1; width: 100%; height: 100%;
   display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--details-w);
-  overflow: hidden;
-  border: 1px solid var(--line); border-radius: 28px;
-  background: var(--surface); box-shadow: var(--shadow-lg);
+  overflow: hidden; background: var(--surface);
   transition: grid-template-columns var(--drawer-time) var(--ease);
-  animation: fade-in var(--motion-base) var(--ease-soft) both;
 }
 
 /* ---------- Sidebar (conversations + navigation) ---------- */
@@ -562,8 +558,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 
 /* ---------- Mobile ---------- */
 @media (max-width: 760px) {
-  .app-shell { padding: 0; background: var(--surface); }
-  .messenger { width: 100%; height: 100dvh; grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; box-shadow: none; animation: none; }
+  .messenger { grid-template-columns: minmax(0, 1fr); }
   .mobile-only { display: inline-grid; }
   .sidebar {
     position: absolute; z-index: 12; inset: 0 auto 0 0; width: min(88vw, 330px);
