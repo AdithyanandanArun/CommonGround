@@ -53,6 +53,8 @@ original voice separately and continues when Flow adds the text. Choose the same
 language in Flow. A web page cannot start Flow by itself.
 
 Recording needs `localhost` or HTTPS.
+Original recordings stop after two minutes; the captured clip is kept while you
+finish dictating or editing the text.
 
 ## Current status
 
@@ -69,7 +71,7 @@ Updated 29 November 2026.
 | Simulated phone | Identity check, keypad, retries, duplicate protection, in-app fallback |
 | Settings | Shows "Key not set" for each optional service |
 | Storage | SQLite and original recordings on a Docker volume |
-| Tests | 95 passing, with simulated service responses |
+| Tests | 97 passing, with simulated service responses |
 
 ### Built but not tested with real services
 
