@@ -86,7 +86,7 @@ export function Composer() {
     .filter((value) => value.length > 0)
 
   return (
-    <section className={`voice-composer ${recording ? 'is-recording' : ''} ${preparing ? 'is-preparing' : ''}`}>
+    <section className={`voice-composer ${recording ? 'is-recording' : ''} ${preparing ? 'is-preparing' : ''}`} aria-label={t('conversation')}>
       {recorder.status === 'unavailable' && (
         <p className="voice-note" role="status">
           {t('microphoneBlocked')}
@@ -97,7 +97,7 @@ export function Composer() {
       {transcriptionReady && !preparing && <p className="recording-help">{t('recordingHint')}</p>}
       {!transcriptionReady && <p className="recording-help">{t('recordingHelp')}</p>}
       {preparing && <p role="status" className="recording-help">{t(hasText ? 'preparingAudio' : 'transcribing')}</p>}
-      {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 /></button></div>}
+      {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 aria-hidden="true" /></button></div>}
       <textarea
         ref={textareaRef}
         className="voice-field voice-textarea"
