@@ -11,6 +11,7 @@ import type {
   Session,
   UpdateMeBody,
 } from '../../shared/api'
+import type { DialInPin } from './dialIn'
 
 export class ApiError extends Error {
   constructor(
@@ -62,6 +63,7 @@ export function createApi(token: string) {
       call('POST', `/decisions/${id}/vote`, { choice, version }),
     acknowledge: (id: string, version: number) =>
       call('POST', `/decisions/${id}/acknowledge`, { version }),
+    dialInPin: (id: string) => call<DialInPin>('POST', `/decisions/${id}/dial-in-pin`, {}),
     withdraw: (id: string, reason: string) => call('POST', `/decisions/${id}/withdraw`, { reason }),
     addMember: (body: AddMemberBody) => call('POST', '/members', body),
     updateMe: (body: UpdateMeBody) => call('PATCH', '/me', body),
