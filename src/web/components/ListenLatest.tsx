@@ -28,7 +28,7 @@ export function ListenLatest() {
     previousNarrative.current = signature
   }, [recap.parts, active, speech.stop])
 
-  return <section className="listen-latest plan-recap" aria-label={t(previous ? 'missedUpdates' : 'hearPlan')}>
+  return <section className={`listen-latest plan-recap ${speech.speaking ? 'is-speaking' : ''}`} aria-label={t(previous ? 'missedUpdates' : 'hearPlan')}>
     <div className="plan-recap-copy"><strong>{t(previous ? 'missedUpdates' : 'hearPlan')}</strong>
       <p className="plan-narrative">{recap.parts.map((part, index) => <span key={index} lang={part.language}>{part.text} </span>)}</p>
       {previous && <button className="text-button full-plan-button" onClick={() => speech.speakParts(recap.fullParts)} disabled={!speech.available}>{t('hearFullPlan')}</button>}

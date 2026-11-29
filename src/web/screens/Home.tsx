@@ -75,32 +75,53 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
     }
   }
 
-  return <main className="home-shell">
-    <section className="home-card" aria-labelledby="home-title">
-      {onBack && !mode && <button className="text-button" onClick={onBack}><ArrowLeft />{t('back')}</button>}
-      <div className="brand-mark"><Users aria-hidden="true" /><span>Common Ground</span></div>
-      <h1 id="home-title">{t('appName')}</h1>
-      <p className="home-tagline">{t('tagline')}</p>
-      {!mode ? <div className="home-actions">
+  const menu = <div className="home-actions">
         <button className="button button-primary button-large" onClick={tryDemo} disabled={busy}><Volume2 aria-hidden="true" />{t('tryDemo')}</button>
         <button className="button button-secondary button-large" onClick={() => setMode('create')}><Users aria-hidden="true" />{t('createGroup')}</button>
         <button className="button button-secondary button-large" onClick={() => setMode('join')}><LogIn aria-hidden="true" />{t('joinGroup')}</button>
-      </div> : <form className="entry-form" onSubmit={submit}>
-        <button className="text-button back-button" type="button" onClick={() => { if (onBack) onBack(); else { setMode(null); setError('') } }}><ArrowLeft aria-hidden="true" />{t('back')}</button>
-        <h2>{mode === 'create' ? t('createGroup') : t('joinGroup')}</h2>
-        {mode === 'create' ? <label>{t('groupName')}<input required maxLength={60} value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label> : <>
-          <label>{t('joinCodeOrLink')}<input required maxLength={1024} value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} autoComplete="off" /></label>
-          {inviteGroupName && <p className="invite-preview">{inviteGroupName}</p>}
-        </>}
-        {identity ? <p className="identity-note">{t('continuingAs')} <strong>{identity.name}</strong></p> : <>
-          <label>{t('yourName')}<input required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
-          <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
-          {phone.trim() && <label className="check-row"><input type="checkbox" checked={callOptIn} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>}
-        </>}
-        <p className="panel-note">{t('englishModeNote')}</p>
-        <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
-      </form>}
-      {error && <p className="alert-banner" role="alert">{error}</p>}
-    </section>
+      </div>
+
+  return <main className="home-shell">
+    <div className="home-blob home-blob-a" aria-hidden="true" /><div className="home-blob home-blob-b" aria-hidden="true" />
+    <div className="home-layout">
+      <section className="home-card" aria-labelledby="home-title">
+        {onBack && !mode && <button className="text-button" onClick={onBack}><ArrowLeft />{t('back')}</button>}
+        <div className="home-brand"><span className="logo-mark" aria-hidden="true"><span /><span /><span /></span><span>Common Ground</span></div>
+        <h1 id="home-title">{t('appName')}</h1>
+        <p className="home-tagline">{t('tagline')}</p>
+        <div className="home-step" key={mode ?? 'menu'}>
+          {!mode ? menu : <form className="entry-form" onSubmit={submit}>
+            <button className="text-button back-button" type="button" onClick={() => { if (onBack) onBack(); else { setMode(null); setError('') } }}><ArrowLeft aria-hidden="true" />{t('back')}</button>
+            <h2>{mode === 'create' ? t('createGroup') : t('joinGroup')}</h2>
+            {mode === 'create' ? <label>{t('groupName')}<input required maxLength={60} value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label> : <>
+              <label>{t('joinCodeOrLink')}<input required maxLength={1024} value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} autoComplete="off" /></label>
+              {inviteGroupName && <p className="invite-preview">{inviteGroupName}</p>}
+            </>}
+            {identity ? <p className="identity-note">{t('continuingAs')} <strong>{identity.name}</strong></p> : <>
+              <label>{t('yourName')}<input required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
+              <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
+              {phone.trim() && <label className="check-row"><input type="checkbox" checked={callOptIn} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>}
+            </>}
+            <p className="panel-note">{t('englishModeNote')}</p>
+            <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
+          </form>}
+        </div>
+        {error && <p className="alert-banner" role="alert">{error}</p>}
+      </section>
+      <div className="home-preview" aria-hidden="true">
+        <div className="preview-col preview-nav"><span className="preview-logo" />{[0, 1, 2, 3].map((i) => <span key={i} className={`preview-row ${i === 1 ? 'is-active' : ''}`}><i /><b /></span>)}</div>
+        <div className="preview-col preview-chat">
+          <span className="preview-bubble left"><b /><b /></span>
+          <span className="preview-bubble right"><b /><b /></span>
+          <span className="preview-bubble left short"><b /></span>
+          <span className="preview-voice"><i /><i /><i /><i /><i /><i /><i /></span>
+        </div>
+        <div className="preview-col preview-plan">
+          <span className="preview-card agreed"><b /><b /></span>
+          <span className="preview-card reopened"><b /><b /></span>
+          <span className="preview-card"><b /></span>
+        </div>
+      </div>
+    </div>
   </main>
 }
