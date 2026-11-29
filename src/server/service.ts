@@ -863,33 +863,30 @@ export function createService(options: ServiceOptions) {
     )
   }
 
+  // Shared by drafts and the stateless transcription endpoint. Returns undefined
+  // when no provider is configured; Sarvam takes precedence over Wispr.
+  async function transcribe(member: MemberRow, audio: Buffer, language: Language): Promise<string | undefined> {
+    const wisprKey = settingsOf(member.groupId).wispr_api_key
+    if (!sarvamKey && !wisprKey) return undefined
+    if (transcriptionsInFlight >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
+    transcriptionsInFlight += 1
+    try {
+      if (sarvamKey) return (await transcribeWithSarvam({ audio, language, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })).text
+      const result = await transcribeWithWispr({ audioBase64: audio.toString('base64'), language, apiKey: wisprKey! })
+      return result.text.trim()
+    } catch (error) {
+      if (sarvamKey) throw badRequest(error instanceof SarvamError ? error.message : 'Could not read the recording. Please record again.')
+      throw badRequest('Wispr could not transcribe this. Please dictate or type it.')
+    } finally { transcriptionsInFlight -= 1 }
+  }
+
   async function draft(
     member: MemberRow,
     input: { text: string; language: Language; audio?: Buffer },
   ): Promise<DraftResult> {
     const settings = settingsOf(member.groupId)
     let text = input.text
-    if (!text && input.audio && sarvamKey) {
-      if (transcriptionsInFlight >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
-      transcriptionsInFlight += 1
-      try {
-        text = (await transcribeWithSarvam({ audio: input.audio, language: input.language, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })).text
-      } catch (error) {
-        throw badRequest(error instanceof SarvamError ? error.message : 'Could not read the recording. Please record again.')
-      } finally { transcriptionsInFlight -= 1 }
-    }
-    if (!text && input.audio && !sarvamKey && settings.wispr_api_key) {
-      try {
-        const result = await transcribeWithWispr({
-          audioBase64: input.audio.toString('base64'),
-          language: input.language,
-          apiKey: settings.wispr_api_key,
-        })
-        text = result.text.trim()
-      } catch {
-        throw badRequest('Wispr could not transcribe this. Please dictate or type it.')
-      }
-    }
+    if (!text && input.audio) text = (await transcribe(member, input.audio, input.language)) ?? text
     if (!text) throw badRequest('Please say or type a message')
     if (text.length > 2000) throw badRequest('This message is too long')
 
@@ -957,6 +954,15 @@ export function createService(options: ServiceOptions) {
     settingsOf,
     vobizConfig,
     audioPath,
+
+    async transcription(member: MemberRow, input: { audio: Buffer; language: Language }): Promise<{ text: string }> {
+      const text = await transcribe(member, input.audio, input.language)
+      if (text === undefined) throw badRequest('Voice transcription is not set up. Type your command instead.')
+      const trimmed = text.trim()
+      if (!trimmed) throw badRequest('No speech was detected. Please record again or type your command.')
+      if (trimmed.length > 2000) throw badRequest('This recording is too long')
+      return { text: trimmed }
+    },
 
     async speech(member: MemberRow, text: string, language: Language, rate: number) {
       if (!sarvamKey) throw badRequest('Voice service is not configured. You can still read the plan.')

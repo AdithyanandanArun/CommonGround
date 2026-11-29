@@ -21,6 +21,7 @@ export type AppOptions = Omit<ServiceOptions, 'onChange' | 'isOnline'> & {
 type IdParams = { Params: { id: string } }
 
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024
+const MAX_TRANSCRIPTION_BYTES = 1024 * 1024
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -33,7 +34,7 @@ const contentSecurityPolicy = [
   "base-uri 'none'",
 ].join('; ')
 
-function readAudio(value: unknown): Buffer | undefined {
+function readAudio(value: unknown, maxBytes = MAX_AUDIO_BYTES): Buffer | undefined {
   if (value === undefined || value === null || value === '') return undefined
   if (typeof value !== 'string') throw badRequest('Invalid recording')
   const audio = Buffer.from(value, 'base64')
@@ -41,7 +42,7 @@ function readAudio(value: unknown): Buffer | undefined {
     audio.length > 44 &&
     audio.toString('latin1', 0, 4) === 'RIFF' &&
     audio.toString('latin1', 8, 12) === 'WAVE'
-  if (!isWav || audio.length > MAX_AUDIO_BYTES) throw badRequest('Invalid recording')
+  if (!isWav || audio.length > maxBytes) throw badRequest('Invalid recording')
   return audio
 }
 
@@ -176,6 +177,19 @@ export async function createApp(options: AppOptions) {
     reply.header('cache-control', 'no-store')
     return service.speech(member, validate.text(body, 'text', 2000), validate.language(body), rate)
   })
+
+  app.post(
+    '/api/transcriptions',
+    { bodyLimit: 1536 * 1024, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const member = me(request)
+      const body = validate.asBody(request.body)
+      reply.header('cache-control', 'no-store')
+      const audio = readAudio(body.audioBase64, MAX_TRANSCRIPTION_BYTES)
+      if (!audio) throw badRequest('Invalid recording')
+      return service.transcription(member, { audio, language: validate.language(body) })
+    },
+  )
 
   app.post(
     '/api/messages',
