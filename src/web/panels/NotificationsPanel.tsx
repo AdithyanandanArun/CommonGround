@@ -1,12 +1,11 @@
-import { useId } from 'react'
-import { BellRing, Check } from 'lucide-react'
+import { Check } from 'lucide-react'
 import type { NotificationView } from '../../shared/api'
 import { speechLocales } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
-import './panels.css'
+import { localizedDecision } from '../lib/text'
 
-const KIND_LABELS: Record<NotificationView['kind'], StringKey> = {
+const LABELS: Record<NotificationView['kind'], StringKey> = {
   agreed: 'notifyAgreed',
   reopened: 'notifyReopened',
   call_failed: 'notifyCallFailed',
@@ -14,66 +13,40 @@ const KIND_LABELS: Record<NotificationView['kind'], StringKey> = {
 
 export function NotificationsPanel() {
   const { state, t, api, run, busy } = useGroup()
-  const headingId = useId()
-  const me = state.me
-
-  const items = state.notifications
-    .filter((n) => n.memberId === me.id)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-
-  const decisionText = (decisionId: string) => {
-    const decision = state.decisions.find((d) => d.id === decisionId)
-    if (!decision) return ''
-    const current = decision.versions[decision.versions.length - 1]
-    return decision.translations[me.language] ?? current?.text ?? ''
-  }
-
-  const formatTime = (iso: string) =>
-    new Date(iso).toLocaleString(speechLocales[me.language], {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+  if (state.notifications.length === 0) return <p className="empty">{t('noNotifications')}</p>
 
   return (
-    <section className="panel-root panel-notifications" aria-labelledby={headingId}>
-      <h2 id={headingId}>{t('notifications')}</h2>
-
-      {items.length === 0 ? (
-        <p className="panel-note">
-          <BellRing size={20} aria-hidden="true" /> {t('noNotifications')}
-        </p>
-      ) : (
-        <ul className="panel-list">
-          {items.map((notification) => (
-            <li
-              key={notification.id}
-              className={notification.read ? 'panel-item' : 'panel-item panel-unread'}
-            >
-              <p className="panel-item-name">{t(KIND_LABELS[notification.kind])}</p>
-              <p>{decisionText(notification.decisionId)}</p>
-              <p className="panel-note">
-                {t('version')} {notification.version} ·{' '}
-                <time dateTime={notification.createdAt}>{formatTime(notification.createdAt)}</time>
-              </p>
-              {!notification.read && (
-                <div className="panel-actions">
-                  <button
-                    type="button"
-                    className="panel-button panel-button-quiet"
-                    disabled={busy}
-                    onClick={() => void run(() => api.readNotification(notification.id))}
-                  >
-                    <Check size={22} aria-hidden="true" />
-                    <span>{t('markRead')}</span>
-                  </button>
-                </div>
+    <ul className="stack plain">
+      {state.notifications.map((item) => {
+        const decision = state.decisions.find((entry) => entry.id === item.decisionId)
+        return (
+          <li key={item.id} className={item.read ? 'card' : 'card is-unread'}>
+            <strong>{t(LABELS[item.kind])}</strong>
+            <p>{decision && localizedDecision(decision, state.me.language).text}</p>
+            <div className="row">
+              <time className="muted" dateTime={item.createdAt}>
+                {new Date(item.createdAt).toLocaleString(speechLocales[state.me.language], {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}
+              </time>
+              {!item.read && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() => void run(() => api.readNotification(item.id))}
+                >
+                  <Check aria-hidden="true" />
+                  <span>{t('markRead')}</span>
+                </button>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

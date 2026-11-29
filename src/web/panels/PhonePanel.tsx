@@ -1,17 +1,16 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
-import { Phone, PhoneIncoming, Volume2, VolumeX } from 'lucide-react'
+import { Phone, PhoneIncoming, PhoneOff, Volume2 } from 'lucide-react'
+import { useEffect, type KeyboardEvent } from 'react'
 import type { CallStatus, CallView } from '../../shared/api'
+import { Avatar } from '../components/Avatar'
 import { speechLocales } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
 import { localizedDecision } from '../lib/text'
 import { useSpeech } from '../voice/useSpeech'
-import './panels.css'
 
-const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#']
-const KEYBOARD = new Set(KEYPAD)
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#']
 
-const CALL_LABELS: Record<CallStatus, StringKey> = {
+const STATUS: Record<CallStatus, StringKey> = {
   queued: 'callQueued',
   ringing: 'callRinging',
   answered: 'callAnswered',
@@ -24,161 +23,144 @@ const CALL_LABELS: Record<CallStatus, StringKey> = {
 
 export function PhonePanel() {
   const { state, t, api, run, busy } = useGroup()
-  const { speak, stop, speaking, available } = useSpeech()
-  const spokeRef = useRef(false)
-  const speechRef = useRef({ speak, stop })
-  speechRef.current = { speak, stop }
-  const headingId = useId()
+  const { speak, stop } = useSpeech()
   const me = state.me
-
-  const people = [me, ...state.members.filter((m) => m.id !== me.id)]
-  const personOf = (memberId: string) => people.find((p) => p.id === memberId)
-  const nameOf = (memberId: string) => personOf(memberId)?.name ?? ''
-  const languageOf = (memberId: string) => personOf(memberId)?.language ?? me.language
-
-  const simulated = state.calls.filter(
-    (c) =>
-      c.provider === 'simulated' &&
-      (state.group.isDemo || me.isAdmin || c.memberId === me.id),
+  const mine = state.calls.filter(
+    (call) =>
+      call.provider === 'simulated' &&
+      (state.group.isDemo || me.isAdmin || call.memberId === me.id),
   )
-  const answered = simulated.find((c) => c.status === 'answered')
-  const ringing = simulated
-    .filter((c) => c.status === 'ringing')
+  const answered = mine.find((call) => call.status === 'answered')
+  const ringing = mine
+    .filter((call) => call.status === 'ringing')
     .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0]
-
-  const answeredId = answered?.id
-  const answeredPrompt = answered?.prompt ?? ''
-  const answeredLanguage = answered ? languageOf(answered.memberId) : me.language
+  const call = answered ?? ringing
+  const person = (id: string) => state.members.find((member) => member.id === id)
+  const language = (answered && person(answered.memberId)?.language) ?? me.language
+  const prompt = answered?.prompt ?? ''
 
   useEffect(() => {
-    if (!answeredId) {
-      if (spokeRef.current) speechRef.current.stop()
-      spokeRef.current = false
-      return
-    }
-    spokeRef.current = true
-    speechRef.current.speak(answeredPrompt, answeredLanguage)
-  }, [answeredId, answeredPrompt, answeredLanguage])
+    if (prompt) speak(prompt, language)
+    else stop()
+  }, [answered?.id, prompt, language])
 
-  const decisionText = (decisionId: string, version: number, language: typeof me.language) => {
-    const decision = state.decisions.find((d) => d.id === decisionId)
-    if (!decision) return ''
-    if (decision.versions.at(-1)?.number === version) return localizedDecision(decision, language).text
-    const original = decision.versions.find((item) => item.number === version)?.text ?? ''
-    const message = state.messages.find((item) => item.text === original)
-    return message?.translations[language] ?? original
+  function press(digit: string) {
+    if (answered && !busy) void run(() => api.pressDigit(answered.id, digit))
   }
 
-  const formatTime = (iso: string) =>
-    new Date(iso).toLocaleTimeString(speechLocales[me.language], { hour: '2-digit', minute: '2-digit' })
-
-  const pressDigit = (callId: string, digit: string) => {
-    void run(() => api.pressDigit(callId, digit))
-  }
-
-  const onKeypadKey = (event: KeyboardEvent<HTMLDivElement>, callId: string) => {
-    if (!KEYBOARD.has(event.key)) return
+  function onKeyDown(event: KeyboardEvent) {
+    if (!KEYS.includes(event.key)) return
     event.preventDefault()
-    if (busy) return
-    pressDigit(callId, event.key)
+    press(event.key)
   }
 
-  const history: CallView[] = [...state.calls].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  function decisionText(item: CallView): string {
+    const decision = state.decisions.find((entry) => entry.id === item.decisionId)
+    if (!decision) return ''
+    if (decision.versions.at(-1)?.number === item.version) {
+      return localizedDecision(decision, me.language).text
+    }
+    const original = decision.versions.find((entry) => entry.number === item.version)?.text ?? ''
+    const message = state.messages.find((entry) => entry.text === original)
+    return message?.translations[me.language] ?? original
+  }
+
+  const history = [...state.calls].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   return (
-    <section className="panel-root panel-phone" aria-labelledby={headingId}>
-      <h2 id={headingId}>{t('simulatedPhone')}</h2>
-
-      <div className="panel-screen" aria-live="polite">
-        {answered ? (
-          <div className="panel-call-card panel-answered">
-            <p className="panel-kicker">{t('callAnswered')}</p>
-            <p className="panel-name">{nameOf(answered.memberId)}</p>
-            <p className="panel-prompt" lang={speechLocales[answeredLanguage]}>
-              {answered.prompt}
+    <div className="stack">
+      <section className="handset" aria-live="polite">
+        {call ? (
+          <>
+            <Avatar id={call.memberId} name={person(call.memberId)?.name ?? '?'} />
+            <p className="handset-name">{person(call.memberId)?.name}</p>
+            <p className="handset-state">
+              {answered ? <Phone aria-hidden="true" /> : <PhoneIncoming aria-hidden="true" />}
+              {t(answered ? 'callAnswered' : 'incomingCall')}
             </p>
-            {available && (
-              <div className="panel-actions">
+            {answered ? (
+              <>
+                <p className="handset-prompt" lang={language}>
+                  {prompt}
+                </p>
                 <button
                   type="button"
-                  className="panel-button panel-button-quiet"
-                  onClick={() => (speaking ? stop() : speak(answered.prompt, answeredLanguage))}
+                  className="btn btn-quiet"
+                  onClick={() => speak(prompt, language)}
                 >
-                  {speaking ? <VolumeX size={22} aria-hidden="true" /> : <Volume2 size={22} aria-hidden="true" />}
-                  <span>{speaking ? t('stop') : t('listen')}</span>
+                  <Volume2 aria-hidden="true" />
+                  <span>{t('listen')}</span>
                 </button>
-              </div>
-            )}
-            <div
-              className="panel-keypad"
-              role="group"
-              aria-label={t('simulatedPhone')}
-              tabIndex={0}
-              onKeyDown={(event) => onKeypadKey(event, answered.id)}
-            >
-              {KEYPAD.map((digit) => (
+                <div
+                  className="keypad"
+                  role="group"
+                  aria-label={t('phone')}
+                  onKeyDown={onKeyDown}
+                >
+                  {KEYS.map((digit) => (
+                    <button
+                      key={digit}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => press(digit)}
+                    >
+                      {digit}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() => void run(() => api.declineCall(call.id))}
+              >
+                <PhoneOff aria-hidden="true" />
+                <span>{t('decline')}</span>
+              </button>
+              {!answered && (
                 <button
-                  key={digit}
                   type="button"
-                  className="panel-key"
+                  className="btn btn-primary"
                   disabled={busy}
-                  onClick={() => pressDigit(answered.id, digit)}
+                  onClick={() => void run(() => api.answerCall(call.id))}
                 >
-                  {digit}
+                  <Phone aria-hidden="true" />
+                  <span>{t('answer')}</span>
                 </button>
-              ))}
+              )}
             </div>
-          </div>
-        ) : ringing ? (
-          <div className="panel-call-card panel-ringing">
-            <PhoneIncoming size={28} aria-hidden="true" />
-            <p className="panel-kicker">{t('incomingCall')}</p>
-            <p className="panel-name">{nameOf(ringing.memberId)}</p>
-            <div className="panel-actions">
-              <button
-                type="button"
-                className="panel-button panel-button-primary"
-                disabled={busy}
-                onClick={() => void run(() => api.answerCall(ringing.id))}
-              >
-                {t('answer')}
-              </button>
-              <button
-                type="button"
-                className="panel-button panel-button-danger"
-                disabled={busy}
-                onClick={() => void run(() => api.declineCall(ringing.id))}
-              >
-                {t('decline')}
-              </button>
-            </div>
-          </div>
+          </>
         ) : (
-          <p className="panel-note">
-            <Phone size={20} aria-hidden="true" /> {t('noCalls')}
+          <p className="handset-state">
+            <Phone aria-hidden="true" /> {t('noCalls')}
           </p>
         )}
-      </div>
+      </section>
 
-      <h3>{t('callHistory')}</h3>
-      {history.length === 0 ? (
-        <p className="panel-note">{t('noCalls')}</p>
-      ) : (
-        <ol className="panel-history">
-          {history.map((call) => (
-            <li key={call.id} className="panel-history-item">
-              <p className="panel-item-name">{nameOf(call.memberId)}</p>
-              <p>{decisionText(call.decisionId, call.version, me.language)}</p>
-              <p className="panel-history-meta">
-                {t('version')} {call.version} · {t(CALL_LABELS[call.status])} · {t('attempt')} {call.attempt} ·{' '}
-                <time dateTime={call.updatedAt}>{formatTime(call.updatedAt)}</time>
-              </p>
-            </li>
-          ))}
-        </ol>
+      {history.length > 0 && (
+        <>
+          <h3>{t('callHistory')}</h3>
+          <ol className="stack plain">
+            {history.map((item) => (
+              <li key={item.id} className="card">
+                <strong>{person(item.memberId)?.name}</strong>
+                <p>{decisionText(item)}</p>
+                <span className="muted">
+                  {t(STATUS[item.status])} · {t('attempt')} {item.attempt} ·{' '}
+                  {new Date(item.updatedAt).toLocaleTimeString(speechLocales[me.language], {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
-
-      <p className="panel-note">{t('noProviderNote')}</p>
-    </section>
+      <p className="muted">{t('noProviderNote')}</p>
+    </div>
   )
 }

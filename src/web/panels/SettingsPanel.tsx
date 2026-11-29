@@ -1,236 +1,220 @@
-import { useId, useState, type FormEvent } from 'react'
-import { Eraser, Save } from 'lucide-react'
-import { LANGUAGES, SETTING_KEYS, type IntegrationId, type Language, type SettingKey, type SettingsBody } from '../../shared/api'
+import { CircleCheck, CircleDashed, ExternalLink } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import {
+  LANGUAGES,
+  type IntegrationId,
+  type IntegrationView,
+  type Language,
+  type SettingKey,
+} from '../../shared/api'
 import { languageNames } from '../i18n'
+import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
-import './panels.css'
 
-type ProfileDraft = { name: string; language: Language; phone: string; callOptIn: boolean }
-
-const SETTING_LABELS: Record<SettingKey, string> = {
-  wispr_api_key: 'Wispr API key',
-  anthropic_api_key: 'Anthropic API key',
-  vobiz_auth_id: 'Vobiz auth ID',
-  vobiz_auth_token: 'Vobiz auth token',
-  vobiz_from_number: 'Vobiz from number',
+type Service = {
+  name: string
+  about: StringKey
+  link: string
+  fields: { key: SettingKey; label: string; secret: boolean }[]
 }
 
-const INTEGRATION_LABELS: Record<IntegrationId, string> = {
-  wispr: 'Wispr Flow',
-  llm: 'AI assistant',
-  vobiz: 'Vobiz phone calls',
+const SERVICES: Record<IntegrationId, Service> = {
+  wispr: {
+    name: 'Wispr',
+    about: 'wisprAbout',
+    link: 'https://platform.wisprflow.ai',
+    fields: [{ key: 'wispr_api_key', label: 'API key', secret: true }],
+  },
+  sarvam: {
+    name: 'Sarvam',
+    about: 'sarvamAbout',
+    link: 'https://dashboard.sarvam.ai',
+    fields: [{ key: 'sarvam_api_key', label: 'API key', secret: true }],
+  },
+  openrouter: {
+    name: 'OpenRouter',
+    about: 'openrouterAbout',
+    link: 'https://openrouter.ai/settings/keys',
+    fields: [
+      { key: 'openrouter_api_key', label: 'API key', secret: true },
+      { key: 'openrouter_model', label: 'google/gemini-3.8-flash', secret: false },
+    ],
+  },
+  vobiz: {
+    name: 'Vobiz',
+    about: 'vobizAbout',
+    link: 'https://vobiz.ai',
+    fields: [
+      { key: 'vobiz_auth_id', label: 'Auth ID', secret: true },
+      { key: 'vobiz_auth_token', label: 'Auth token', secret: true },
+      { key: 'vobiz_from_number', label: '+91…', secret: false },
+    ],
+  },
 }
 
-export function SettingsPanel() {
+function ServiceCard({ integration }: { integration: IntegrationView }) {
+  const { state, t, api, run, busy } = useGroup()
+  const service = SERVICES[integration.id]
+  const [values, setValues] = useState<Partial<Record<SettingKey, string>>>({})
+  const [saved, setSaved] = useState(false)
+  const filled = Object.values(values).some((value) => value?.trim())
+  const Icon = integration.ready ? CircleCheck : CircleDashed
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    const entries = Object.entries(values).filter(([, value]) => value?.trim())
+    const ok = await run(() => api.saveSettings(Object.fromEntries(entries)))
+    if (ok) setValues({})
+    setSaved(ok)
+  }
+
+  async function remove() {
+    const empty = Object.fromEntries(service.fields.map(({ key }) => [key, '']))
+    if (await run(() => api.saveSettings(empty))) setSaved(false)
+  }
+
+  return (
+    <section className="card">
+      <div className="service-head">
+        <h3>{service.name}</h3>
+        <span className={integration.ready ? 'service-state is-ready' : 'service-state'}>
+          <Icon aria-hidden="true" /> {t(integration.ready ? 'ready' : 'keyNotSet')}
+        </span>
+      </div>
+      <p className="muted">{t(service.about)}</p>
+      {integration.missing.includes('PUBLIC_BASE_URL') && (
+        <p className="muted">PUBLIC_BASE_URL</p>
+      )}
+      {state.me.isAdmin && (
+        <form className="stack" onSubmit={save}>
+          {service.fields.map(({ key, label, secret }) => (
+            <input
+              key={key}
+              className="field"
+              type={secret ? 'password' : 'text'}
+              autoComplete="off"
+              aria-label={`${service.name} ${key === 'openrouter_model' ? t('model') : label}`}
+              placeholder={key === 'openrouter_model' ? `${t('model')}: ${label}` : label}
+              value={values[key] ?? ''}
+              onChange={(event) => {
+                setSaved(false)
+                setValues({ ...values, [key]: event.target.value })
+              }}
+            />
+          ))}
+          <div className="row">
+            <a className="btn btn-ghost" href={service.link} target="_blank" rel="noreferrer">
+              <ExternalLink aria-hidden="true" />
+              <span>{t('getKey')}</span>
+            </a>
+            {integration.missing.length < service.fields.length && integration.ready && (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                disabled={busy}
+                onClick={() => void remove()}
+              >
+                {t('removeKeys')}
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy || !filled}>
+              {t(saved ? 'saved' : 'save')}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function Profile() {
   const { state, t, api, run, busy } = useGroup()
   const me = state.me
-  const id = useId()
-  const field = (name: string) => `${id}-${name}`
-
-  const liveProfile: ProfileDraft = {
+  const live = {
     name: me.name,
     language: me.language,
     phone: me.phone ?? '',
     callOptIn: me.callOpptIn,
   }
-  const [draft, setDraft] = useState<ProfileDraft | null>(null)
-  const [profileNote, setProfileNote] = useState<{ text: string; error: boolean } | null>(null)
-  const profile = draft ?? liveProfile
+  const [edited, setEdited] = useState<typeof live>()
+  const [saved, setSaved] = useState(false)
+  const value = edited ?? live
+  const change = (part: Partial<typeof live>) => {
+    setSaved(false)
+    setEdited({ ...value, ...part })
+  }
 
-  const [keyValues, setKeyValues] = useState<Partial<Record<SettingKey, string>>>({})
-  const [cleared, setCleared] = useState<Partial<Record<SettingKey, boolean>>>({})
-  const [keyNote, setKeyNote] = useState<{ text: string; error: boolean } | null>(null)
-
-  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+  async function save(event: FormEvent) {
     event.preventDefault()
-    const ok = await run(() =>
-      api.updateMe({
-        name: profile.name.trim(),
-        language: profile.language,
-        phone: profile.phone.trim(),
-        callOptIn: profile.callOptIn,
-      }),
-    )
-    if (ok) {
-      setDraft(null)
-      setProfileNote({ text: t('saved'), error: false })
-    } else {
-      setProfileNote({ text: t('somethingWrong'), error: true })
-    }
+    const ok = await run(() => api.updateMe(value))
+    if (ok) setEdited(undefined)
+    setSaved(ok)
   }
-
-  const saveKeys = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const body: SettingsBody = {}
-    for (const key of SETTING_KEYS) {
-      if (cleared[key]) {
-        body[key] = ''
-        continue
-      }
-      const value = keyValues[key]?.trim()
-      if (value) body[key] = value
-    }
-    if (Object.keys(body).length === 0) return
-    const ok = await run(() => api.saveSettings(body))
-    if (ok) {
-      setKeyValues({})
-      setCleared({})
-      setKeyNote({ text: t('saved'), error: false })
-    } else {
-      setKeyNote({ text: t('somethingWrong'), error: true })
-    }
-  }
-
-  const editKey = (key: SettingKey, value: string) => {
-    setKeyValues({ ...keyValues, [key]: value })
-    setCleared({ ...cleared, [key]: false })
-  }
-
-  const clearKey = (key: SettingKey) => {
-    setKeyValues({ ...keyValues, [key]: '' })
-    setCleared({ ...cleared, [key]: true })
-  }
-
-  const missingLabel = (key: string) => SETTING_LABELS[key as SettingKey] ?? key
 
   return (
-    <section className="panel-root panel-settings" aria-labelledby={field('heading')}>
-      <h2 id={field('heading')}>{t('settings')}</h2>
-
-      <form className="panel-section" onSubmit={saveProfile}>
-        <div className="panel-field">
-          <label className="panel-label" htmlFor={field('name')}>
-            {t('yourName')}
-          </label>
-          <input
-            id={field('name')}
-            className="panel-input"
-            type="text"
-            autoComplete="name"
-            required
-            value={profile.name}
-            onChange={(event) => setDraft({ ...profile, name: event.target.value })}
-          />
-        </div>
-
-        <div className="panel-field">
-          <label className="panel-label" htmlFor={field('language')}>
-            {t('yourLanguage')}
-          </label>
-          <select
-            id={field('language')}
-            className="panel-select"
-            value={profile.language}
-            onChange={(event) => setDraft({ ...profile, language: event.target.value as Language })}
-          >
-            {LANGUAGES.map((language) => (
-              <option key={language} value={language}>
-                {languageNames[language]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="panel-field">
-          <label className="panel-label" htmlFor={field('phone')}>
-            {t('phoneOptional')}
-          </label>
-          <input
-            id={field('phone')}
-            className="panel-input"
-            type="tel"
-            autoComplete="tel"
-            value={profile.phone}
-            onChange={(event) => setDraft({ ...profile, phone: event.target.value })}
-          />
-        </div>
-
-        <label className="panel-checkbox" htmlFor={field('calls')}>
-          <input
-            id={field('calls')}
-            type="checkbox"
-            checked={profile.callOptIn}
-            onChange={(event) => setDraft({ ...profile, callOptIn: event.target.checked })}
-          />
-          <span>{t('allowCalls')}</span>
-        </label>
-
-        <div className="panel-actions">
-          <button type="submit" className="panel-button panel-button-primary" disabled={busy}>
-            <Save size={22} aria-hidden="true" />
-            <span>{t('save')}</span>
-          </button>
-        </div>
-        {profileNote && (
-          <p className={profileNote.error ? 'panel-error' : 'panel-status'} role="status">
-            {profileNote.text}
-          </p>
-        )}
-      </form>
-
-      <h3>{t('integrations')}</h3>
-      <ul className="panel-list">
-        {state.integrations.map((integration) => (
-          <li key={integration.id} className="panel-item">
-            <p className="panel-item-name">{INTEGRATION_LABELS[integration.id]}</p>
-            <p className="panel-status">{integration.ready ? t('ready') : t('keyNotSet')}</p>
-            {!integration.ready && integration.missing.length > 0 && (
-              <p className="panel-note">{integration.missing.map(missingLabel).join(', ')}</p>
-            )}
-          </li>
-        ))}
-      </ul>
-      <p className="panel-note">{t('optionalKeys')}</p>
-      <p className="panel-note">{t('wisprAppNote')}</p>
-      <p className="panel-note">{t('noProviderNote')}</p>
-
-      {me.isAdmin ? (
-        <form className="panel-section" onSubmit={saveKeys}>
-          <h3>{t('providerKeys')}</h3>
-          <p className="panel-note">{t('blankKeeps')}</p>
-          {SETTING_KEYS.map((key) => (
-            <div key={key} className="panel-field">
-              <label className="panel-label" htmlFor={field(key)}>
-                {SETTING_LABELS[key]}
-              </label>
-              <div className="panel-actions">
-                <input
-                  id={field(key)}
-                  name={field(key)}
-                  className="panel-input"
-                  type="password"
-                  autoComplete="off"
-                  value={keyValues[key] ?? ''}
-                  placeholder={cleared[key] ? t('willBeCleared') : ''}
-                  onChange={(event) => editKey(key, event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="panel-button panel-button-quiet"
-                  disabled={busy}
-                  onClick={() => clearKey(key)}
-                >
-                  <Eraser size={22} aria-hidden="true" />
-                  <span>{t('clear')}</span>
-                </button>
-              </div>
-            </div>
+    <form className="card stack" onSubmit={save}>
+      <h3>{t('profile')}</h3>
+      <label className="labelled">
+        {t('yourName')}
+        <input
+          className="field"
+          required
+          maxLength={40}
+          value={value.name}
+          onChange={(event) => change({ name: event.target.value })}
+        />
+      </label>
+      <label className="labelled">
+        {t('yourLanguage')}
+        <select
+          className="field"
+          value={value.language}
+          onChange={(event) => change({ language: event.target.value as Language })}
+        >
+          {LANGUAGES.map((language) => (
+            <option key={language} value={language}>
+              {languageNames[language]}
+            </option>
           ))}
-          <div className="panel-actions">
-            <button type="submit" className="panel-button panel-button-primary" disabled={busy}>
-              <Save size={22} aria-hidden="true" />
-              <span>{t('save')}</span>
-            </button>
-          </div>
-          {keyNote && (
-            <p className={keyNote.error ? 'panel-error' : 'panel-status'} role="status">
-              {keyNote.text}
-            </p>
-          )}
-        </form>
-      ) : (
-        <p className="panel-note">{t('onlyAdmin')}</p>
-      )}
-    </section>
+        </select>
+      </label>
+      <label className="labelled">
+        {t('phoneOptional')}
+        <input
+          className="field"
+          type="tel"
+          placeholder="+91"
+          value={value.phone}
+          onChange={(event) => change({ phone: event.target.value })}
+        />
+      </label>
+      <label className="choice">
+        <input
+          type="checkbox"
+          checked={value.callOptIn}
+          onChange={(event) => change({ callOptIn: event.target.checked })}
+        />
+        <span>{t('allowCalls')}</span>
+      </label>
+      <button type="submit" className="btn btn-primary" disabled={busy || !edited}>
+        {t(saved ? 'saved' : 'save')}
+      </button>
+    </form>
+  )
+}
+
+export function SettingsPanel() {
+  const { state, t } = useGroup()
+  return (
+    <div className="stack">
+      <Profile />
+      <h3>{t('integrations')}</h3>
+      <p className="muted">
+        {t('optionalKeys')} {t('privacyNote')} {!state.me.isAdmin && t('onlyAdmin')}
+      </p>
+      {state.integrations.map((integration) => (
+        <ServiceCard key={integration.id} integration={integration} />
+      ))}
+    </div>
   )
 }
