@@ -20,11 +20,13 @@ Everyday care coordination (like taking an older relative to a hospital appointm
 - **Selective reopening:** An objection reopens **only** the affected decision and its downstream dependants, leaving unrelated agreed plans intact and surfacing **`Reason given`** on the reopened card.
 - **Authenticated phone loop (PIN + Gather-ASR):** An eligible member requests a one-time 8-digit PIN tied to their own account, calls the Vobiz group number, hears the plan, presses `1` to acknowledge (*"I have heard this"*, separate from agreeing), or presses `2` to speak an objection (`en-IN`), hears an ASR read-back, and presses `1` to confirm before state changes. *(Does not require `SARVAM_API_KEY`.)*
 - **Catch-up on return:** **While you were away** always displays written delta text and decision details in the browser; spoken catch-up audio plays when either `SARVAM_API_KEY` is configured on the server or a compatible browser voice is installed, and stays silent when nothing important changed.
+- **Voice console:** Ask “What changed?” or “What needs my attention?” The app reads the pending decision and its version when speech is available. A separate “Confirm” marks that version heard. The same commands are available as buttons or typed phrases for a demo without keys.
 
 ### Evidence Boundary (What Is Verified Today)
 | Area | Status | Honest Scope |
 |---|---|---|
 | **Decision engine, dependencies & browser UI** | **Verified locally & in browser** | Pure TypeScript voting, cycle checks, selective reopening, `Reason given`, editable confirmation sheet, and written/spoken return recap (mocked speech in browser tests). |
+| **Voice console** | **Verified in Mingle and Docker tests** | Typed plan and catch-up, cancel without writes, and one version-bound acknowledgement. Provider-backed microphone input and audible replies in the console remain unverified live. |
 | **Sarvam STT/TTS (`saaras:v4` / `bulbul:v3`)** | **Verified on synthetic English clip** | Live English TTS & transcription checked with a synthetic clip; real microphone & accent quality still require live testing. |
 | **Inbound Vobiz PIN + Gather-ASR webhook** | **Built & unit/callback-tested (simulated ASR)** | Signed callback tests (`signVobizCallback`) exercise webhook verification, PIN ownership, read-back, and selective reopening with simulated `Speech` payloads—**not** live PSTN audio or live Vobiz ASR. |
 | **Keypad-only simulated phone (legacy fallback)** | **Verified as partial workflow** | In-app `Phone` tab supports identity (`1`), acknowledge (`1`), and keypad objection (`2`) without spoken-reason capture or read-back. |
@@ -48,6 +50,7 @@ Carbon Voice is a mature production async-voice platform with native mobile/watc
 1. **State & dependencies:** Open **Try the demo family** as **Meera**. Show *Monday appointment* (`Agreed`), *I'll bring the car on Monday* (`Agreed`), and *Let's pick her up at 9 AM* (`Agreed`, depends on car), while *I'll accompany her* (depends on appointment) is **`Waiting for agreement`**.
 2. **Caller-owned PIN & spoken objection (Vobiz Gather-ASR):** Switch to **Ammini** (affected by transport). On *I'll bring the car on Monday*, click **Get a one-time PIN** (the PIN belongs to Ammini's authenticated session; `SARVAM_API_KEY` is not required for Vobiz Gather-ASR). Dial in as Ammini, enter the PIN, press `2` to object, say **`"I need a ride I can get into with my wheelchair"`**, and press `1` on read-back to confirm. *(Alternative: issuing the PIN and objecting on `Let's pick her up at 9 AM` reopens only pickup.)*
 3. **Selective reopening & return recap:** *Transport* and *9 AM pickup* reopen with **`Reason given: I need a ride I can get into with my wheelchair`**; *Monday appointment* stays **`Agreed`** and *I'll accompany her* remains **`Waiting for agreement`**. Returning as **Meera** shows **While you were away** (written recap always visible; spoken audio when Sarvam or a compatible browser voice is available).
+4. **Close the loop:** Open **Voice console** as a member with a pending acknowledgement. Ask **What changed?**, then **What needs my attention?** Show the named decision and version. Say or type **Cancel** to demonstrate that the decision stays unheard. Ask again and **Confirm** to mark only that version heard.
 
 *(See Appendix C for offline/simulated-ASR and keypad-only fallback options.)*
 
