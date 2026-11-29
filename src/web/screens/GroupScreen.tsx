@@ -14,6 +14,7 @@ import { removeSession } from '../lib/sessions'
 import { useGroupState } from '../lib/useGroupState'
 import { DecisionList } from '../components/DecisionList'
 import { ListenLatest } from '../components/ListenLatest'
+import { VoiceConsole } from '../voice/VoiceConsole'
 import { isPlanConfirmed } from '../lib/planNarrative'
 import { localizedDecision } from '../lib/text'
 import { MessageList } from '../components/MessageList'
@@ -198,7 +199,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSes
           <header className="chat-header"><button type="button" className="icon-button mobile-only" aria-label={t('conversation')} aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Menu aria-hidden="true" /></button><span className="avatar avatar-blue" aria-hidden="true">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button type="button" className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} aria-pressed={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}><Bell aria-hidden="true" />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button type="button" className="icon-button" title={t('phone')} aria-label={t('phone')} aria-pressed={tab === 'phone' && !notificationsOpen} onClick={() => openTab('phone')}><Phone aria-hidden="true" /></button><button type="button" className="icon-button" title={t('decisions')} aria-label={t('decisions')} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><Info aria-hidden="true" /></button></div></header>
           {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
           {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
-          {notificationsOpen ? <section className="workspace-panel" key="notifications"><NotificationsPanel /></section> : panel ? <section className="workspace-panel" key={tab}>{panel}</section> : <div className="conversation-view" key="conversation"><ListenLatest /><MessageList /><Composer /></div>}
+          {notificationsOpen ? <section className="workspace-panel" key="notifications"><NotificationsPanel /></section> : panel ? <section className="workspace-panel" key={tab}>{panel}</section> : <div className="conversation-view" key="conversation"><ListenLatest /><VoiceConsole key={session.token} /><MessageList /><Composer /></div>}
           <nav className="design-mobile-tabs" aria-label={t('conversation')}>{tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { openTab(id); if (id === 'decisions') setDetailsOpen(true) }}><Icon aria-hidden="true" /><span>{label}</span></button>)}</nav>
         </main>
         <button type="button" className={`details-scrim ${detailsOpen ? 'is-open' : ''}`} tabIndex={-1} aria-hidden="true" onClick={() => setDetailsOpen(false)} />
