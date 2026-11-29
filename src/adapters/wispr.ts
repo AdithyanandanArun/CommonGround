@@ -7,11 +7,13 @@ export async function transcribeWithWispr({
   audioBase64,
   language,
   apiKey,
+  names = [],
   fetchImpl = fetch,
 }: {
   audioBase64: string
   language: Language
   apiKey: string
+  names?: string[]
   fetchImpl?: typeof fetch
 }): Promise<{ text: string; detectedLanguage?: string }> {
   if (!apiKey.trim()) throw new Error('Wispr API key is required')
@@ -19,7 +21,7 @@ export async function transcribeWithWispr({
   const audioBytes = Math.floor((audioBase64.length * 3) / 4) - (audioBase64.endsWith('==') ? 2 : audioBase64.endsWith('=') ? 1 : 0)
   if (audioBytes > maxAudioBytes) throw new Error('Audio exceeds the 25 MB limit')
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 20_000)
+  const timeout = setTimeout(() => controller.abort(), 30_000)
   try {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
@@ -27,7 +29,11 @@ export async function transcribeWithWispr({
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ audio: audioBase64, language: [language] }),
+      body: JSON.stringify({
+        audio: audioBase64,
+        language: [language],
+        context: { app: { type: 'other' }, dictionary_context: names },
+      }),
       signal: controller.signal,
     })
     if (!response.ok) throw new Error('Wispr transcription request failed')
