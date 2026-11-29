@@ -23,25 +23,32 @@ docker compose up --build
 
 Open http://localhost:3000.
 
-## Try the demo
+## Try it
 
-1. Choose **Try the demo family**. It opens as Meera, in Malayalam.
+1. Choose **Explore a sample family**, or create your own group.
 2. Use the person menu at the top to switch to **Arjun**, in English.
-3. Choose the sample **I can't bring the car.**, press **Send**, then confirm.
-4. Transport and the 9 AM pickup reopen. The hospital appointment stays agreed.
-5. Open **Phone** and answer the grandmother's simulated call. Press 1 to confirm
-   who she is, then 1 to acknowledge or 2 to object.
-6. Switch to **Meera** and send the taxi sample. Confirm that it replaces the
-   reopened transport plan.
-7. Agree as **Arjun** and **Ravi**. A new call is made about the taxi.
+3. Write that the car is not available and press **Send**. Choose **Change of plan**,
+   then the car decision, and confirm.
+4. The car and the 9 AM pickup reopen. The hospital appointment stays agreed.
+5. Answer the incoming call. Press 1 to confirm who the recipient is, then 1 to
+   acknowledge or 2 to object.
+6. As **Meera**, propose a replacement and choose the reopened decision it replaces.
+7. Agree as **Arjun** and **Ravi**. A new call is made about the new plan.
 
-## Voice input with Wispr Flow
+## Voice, speech and translation
 
-Select the microphone button, then dictate into the message box with the
-[Wispr Flow](https://wisprflow.ai) app. The browser records the original audio
-separately. Typing also works. For Tamil, select the language in Flow's settings.
+| Step | Service |
+|---|---|
+| Recording in the app to text | Wispr API |
+| Understanding and translating messages | OpenRouter |
+| Reading decisions aloud, in the app and on calls | Sarvam |
 
-Microphone access needs `localhost` or HTTPS.
+The group admin adds keys in **Settings**. Without them the app still runs: members
+write messages, choose the message type themselves, and hear the device's own voices.
+Messages that cannot be translated are labelled "Not translated".
+
+Microphone access needs `localhost` or HTTPS. Wispr's API is available only to
+organisations that Wispr has approved.
 
 ## Current status
 
@@ -55,31 +62,23 @@ Updated 29 November 2026.
 | Acknowledgement | Tracked separately from agreement, per decision version |
 | Groups | Create, invite link, join, several people connected live |
 | Languages | Interface and call scripts in four languages |
-| Interpretation | Keyword rules, always confirmed by the speaker |
 | Simulated phone | Identity check, keypad, retries, duplicate protection, in-app fallback |
 | Settings | Shows "Key not set" for each optional service |
 | Storage | SQLite and original recordings on a Docker volume |
-| Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 109 passing |
-
-The demo steps above were also run in a desktop browser. A 360px-wide layout was
-checked for sideways scrolling.
+| Tests | 95 passing, with simulated service responses |
 
 ### Built but not tested with real services
 
-- Claude for interpretation and translation
-- Wispr API transcription
-- Vobiz outbound calls
+- Wispr transcription
+- OpenRouter interpretation and translation
+- Sarvam speech
+- Vobiz calls, including Malayalam and Tamil calls spoken by Sarvam
 
 ### Known limits
 
-- Without a Claude key, only prepared demo phrases are translated. Other messages
-  are labelled "Not translated".
-- Vobiz's documentation lists no Malayalam or Tamil voices. Real calls in those
-  languages fall back to an in-app notice.
+- Wispr's documentation does not list Malayalam, Hindi or Tamil language codes.
 - Outbound calling on the team's toll-free number is unverified.
-- Spoken playback uses the device's voices, which vary by language. Browsers may
-  block autoplay, so there is always a Listen button.
+- Browsers may block autoplay, so there is always a Listen button.
 - There are no passwords. Keep invite links private and use fictional data.
 - API keys are stored unencrypted in the server's database. They are never sent
   back to the browser.
@@ -89,11 +88,11 @@ checked for sideways scrolling.
 ### Before submission
 
 - [ ] Run `docker compose up --build` from a fresh clone on a team computer
-- [ ] Test recording and Wispr Flow dictation at the same time
+- [ ] Get a Wispr API key and test all four languages
+- [ ] Test OpenRouter and Sarvam with real keys
 - [ ] Test on real phones, including Malayalam and Tamil playback
 - [ ] Have native speakers check the Malayalam, Hindi and Tamil text
 - [ ] Choose a host and deploy with HTTPS, WebSockets and a persistent disk
-- [ ] Confirm with the organisers whether the Wispr Flow app meets the requirement
 - [ ] Confirm the rules on AI-assisted code and the 300 handwritten lines
 - [ ] Complete each member's handwritten code
 - [ ] Independently verify the novelty claim
@@ -101,19 +100,15 @@ checked for sideways scrolling.
 
 ### If time allows
 
-- [ ] Test Claude interpretation and translation with a real key
 - [ ] Check outbound and keypad support on the toll-free number
-- [ ] Support recorded clips for Malayalam and Tamil calls
-- [ ] Add prepared voice recordings to the demo family
 
 ## Optional services
 
-Nothing here is required. The group admin adds keys under **Settings**.
-
 | Service | Used for | Without it |
 |---|---|---|
-| Wispr API | Transcribing recordings | Wispr Flow app or typing |
-| Anthropic | Interpretation and translation | Rules and demo phrases |
+| Wispr | Voice messages to text | Writing messages |
+| OpenRouter | Translation and suggestions | Original language and manual choice |
+| Sarvam | Spoken decisions | Device voices |
 | Vobiz | Real phone calls | Simulated phone |
 
 | Environment variable | Purpose | Default |
@@ -131,10 +126,10 @@ means "I have heard this", not "I agree".
 |---|---|
 | `src/engine` | Voting, versions, dependencies and reopening |
 | `src/calls` | Call policy, keypad flow and Vobiz |
-| `src/adapters` | Interpretation, translation and Wispr |
+| `src/adapters` | Wispr, OpenRouter and Sarvam |
 | `src/server` | API, live updates and database |
 | `src/web` | React app |
-| `src/demo` | Demo family and phrases |
+| `src/demo` | Sample family data |
 
 Built with TypeScript, Fastify, React and SQLite.
 
