@@ -27,13 +27,17 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
   const textRef = useRef('')
   const settleRef = useRef<number | undefined>(undefined)
   const finishingRef = useRef(false)
+  const savedAudioRef = useRef<Promise<string | undefined> | undefined>(undefined)
   const [text, setText] = useState('')
   const [settling, setSettling] = useState(false)
+  const [finishing, setFinishing] = useState(false)
   const [saveVoice, setSaveVoice] = useState(() => {
     const saved = localStorage.getItem(saveVoiceKey)
     return saved ? saved === 'yes' : device !== 'mobile'
   })
-  const recorder = useRecorder(() => undefined)
+  const recorder = useRecorder(() => {
+    savedAudioRef.current = recorderRef.current.stop()
+  })
   const recorderRef = useRef(recorder)
   recorderRef.current = recorder
 
@@ -50,6 +54,7 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
 
   useEffect(() => {
     localStorage.setItem(saveVoiceKey, saveVoice ? 'yes' : 'no')
+    savedAudioRef.current = undefined
     if (saveVoice) void recorderRef.current.start()
     else recorderRef.current.cancel()
     fieldRef.current?.focus()
@@ -59,8 +64,9 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
     const spoken = textRef.current.trim()
     if (!spoken || finishingRef.current) return
     finishingRef.current = true
+    setFinishing(true)
     window.clearTimeout(settleRef.current)
-    onDone(spoken, await recorder.stop())
+    onDone(spoken, await (savedAudioRef.current ?? recorder.stop()))
   }
   const finishRef = useRef(finish)
   finishRef.current = finish
@@ -116,6 +122,7 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
           lang={language}
           rows={4}
           maxLength={2000}
+          disabled={finishing}
           value={text}
           onChange={onChange}
         />
@@ -126,6 +133,7 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
             <select
               className="field"
               value={language}
+              disabled={finishing}
               onChange={(event) => {
                 onLanguage(event.target.value as Language)
                 fieldRef.current?.focus()
@@ -143,6 +151,7 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
             <input
               type="checkbox"
               checked={saveVoice}
+              disabled={finishing}
               onChange={(event) => setSaveVoice(event.target.checked)}
             />
             <span>{t('flowSaveVoice')}</span>
@@ -160,12 +169,12 @@ export function FlowSheet({ language, onLanguage, onDone, onCancel }: Props) {
         </div>
 
         <footer className="sheet-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          <button type="button" className="btn btn-quiet" disabled={finishing} onClick={onCancel}>
             <X aria-hidden="true" />
             <span>{t('cancel')}</span>
           </button>
-          <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
-            {settling ? <span className="spinner" aria-hidden="true" /> : <Check aria-hidden="true" />}
+          <button type="submit" className="btn btn-primary" disabled={!text.trim() || finishing}>
+            {settling || finishing ? <span className="spinner" aria-hidden="true" /> : <Check aria-hidden="true" />}
             <span>{t('done')}</span>
           </button>
         </footer>
