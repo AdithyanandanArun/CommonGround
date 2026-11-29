@@ -1,0 +1,81 @@
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+const schema = `
+create table if not exists groups (
+  id text primary key, name text not null, invite_code text not null unique,
+  is_demo integer not null default 0, created_at text not null
+);
+create table if not exists members (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  name text not null, language text not null, phone text, call_opt_in integer not null,
+  is_admin integer not null, created_at text not null
+);
+create index if not exists members_group on members(group_id);
+create table if not exists sessions (
+  token_hash text primary key, member_id text not null references members(id) on delete cascade
+);
+create table if not exists messages (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  member_id text not null, status text not null, kind text not null, language text not null,
+  text text not null, has_audio integer not null, decision_id text, created_at text not null
+);
+create index if not exists messages_group on messages(group_id, created_at);
+create table if not exists decisions (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  author_id text not null, status text not null, depends_on text not null, created_at text not null
+);
+create index if not exists decisions_group on decisions(group_id);
+create table if not exists decision_versions (
+  decision_id text not null references decisions(id) on delete cascade, number integer not null,
+  text text not null, language text not null, eligible text not null, affected text not null,
+  votes text not null, acknowledgements text not null, created_at text not null, reason text,
+  primary key (decision_id, number)
+);
+create table if not exists translations (
+  text text not null, language text not null, result text not null, primary key (text, language)
+);
+create table if not exists calls (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  member_id text not null, decision_id text not null, version integer not null,
+  status text not null, step text not null, attempt integer not null, provider text not null,
+  prompt text not null, not_before text not null, updated_at text not null,
+  unique (member_id, decision_id, version, attempt)
+);
+create index if not exists calls_group on calls(group_id);
+create table if not exists notifications (
+  id text primary key, group_id text not null references groups(id) on delete cascade,
+  member_id text not null, decision_id text not null, version integer not null, kind text not null,
+  is_read integer not null default 0, created_at text not null,
+  unique (member_id, decision_id, version, kind)
+);
+create table if not exists settings (
+  group_id text not null references groups(id) on delete cascade, key text not null,
+  value text not null, primary key (group_id, key)
+);
+create table if not exists events (
+  id integer primary key autoincrement, group_id text not null references groups(id) on delete cascade,
+  member_id text, type text not null, detail text not null, created_at text not null
+);
+`
+
+export function openDatabase(path: string): DatabaseSync {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;')
+  db.exec(schema)
+  return db
+}
+
+export function transaction<T>(db: DatabaseSync, action: () => T): T {
+  db.exec('begin immediate')
+  try {
+    const result = action()
+    db.exec('commit')
+    return result
+  } catch (error) {
+    db.exec('rollback')
+    throw error
+  }
+}
