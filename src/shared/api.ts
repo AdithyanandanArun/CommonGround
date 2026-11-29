@@ -22,7 +22,7 @@ export type Suggestion = {
   affectedMemberIds: string[]
   dependsOn: string[]
   targetDecisionId?: string
-  source: 'rules' | 'llm'
+  source: 'manual' | 'ai'
 }
 
 export type MemberView = Member & { isAdmin: boolean; online: boolean }
@@ -87,7 +87,7 @@ export type NotificationView = {
   createdAt: string
 }
 
-export type IntegrationId = 'wispr' | 'llm' | 'vobiz'
+export type IntegrationId = 'wispr' | 'sarvam' | 'openrouter' | 'vobiz'
 
 export type IntegrationView = {
   id: IntegrationId
@@ -97,14 +97,18 @@ export type IntegrationView = {
 
 export type SettingKey =
   | 'wispr_api_key'
-  | 'anthropic_api_key'
+  | 'sarvam_api_key'
+  | 'openrouter_api_key'
+  | 'openrouter_model'
   | 'vobiz_auth_id'
   | 'vobiz_auth_token'
   | 'vobiz_from_number'
 
 export const SETTING_KEYS: SettingKey[] = [
   'wispr_api_key',
-  'anthropic_api_key',
+  'sarvam_api_key',
+  'openrouter_api_key',
+  'openrouter_model',
   'vobiz_auth_id',
   'vobiz_auth_token',
   'vobiz_from_number',
@@ -137,6 +141,7 @@ export type UpdateMeBody = { name?: string; language?: Language; phone?: string;
 export type DraftBody = { text: string; language: Language; audioBase64?: string }
 export type DraftResult = { message: MessageView; suggestion: Suggestion }
 export type ConfirmBody = Omit<Suggestion, 'source'>
+export type SpeechBody = { text: string; language: Language }
 export type VoteBody = { choice: 'agree' | 'object'; version?: number }
 export type AcknowledgeBody = { version: number }
 export type WithdrawBody = { reason: string }
