@@ -10,6 +10,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      VOBIZ_INBOUND_NUMBER: ${VOBIZ_INBOUND_NUMBER:-}
+      VOBIZ_AUTH_TOKEN: ${VOBIZ_AUTH_TOKEN:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
     restart: unless-stopped
     volumes:

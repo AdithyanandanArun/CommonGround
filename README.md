@@ -73,6 +73,28 @@ Without a Sarvam key, typing, sample phrases, confirmation and decisions still w
 Browser speech is a fallback only when a matching language voice is installed.
 Real-provider quality, account access and available credits must be checked with a live key.
 
+## Phone objections (dial-in)
+
+Set `PUBLIC_BASE_URL` to a public HTTPS origin that Vobiz can reach, set
+`VOBIZ_INBOUND_NUMBER` to the dial-in number in E.164 format, and set
+`VOBIZ_AUTH_TOKEN` to the account token used to verify signed callbacks. Vobiz
+delivers inbound calls to:
+
+`POST /api/vobiz/inbound/answer`
+
+On an agreed decision whose dependencies are settled, an eligible member can request
+a one-time PIN from the decision card. The card shows the group number, the PIN and
+its expiry, with an explanation of what happens next. Calling the number and entering
+the PIN plays the decision; the caller can acknowledge it or give a spoken objection.
+A confirmed objection reopens only the affected decision and attaches the spoken reason
+to its new version.
+
+`PUBLIC_BASE_URL` must use HTTPS because the webhook signature check covers the public
+callback URL. The app rejects unsigned or stale inbound requests. Compose passes
+`VOBIZ_INBOUND_NUMBER` and `VOBIZ_AUTH_TOKEN` through to the server; leaving either
+blank keeps the dial-in entry hidden. This wiring has not been validated against a live
+Vobiz number. The simulated phone and all other voice paths work without these variables.
+
 ## Current status
 
 Updated 29 November 2026.
@@ -104,6 +126,7 @@ using a synthetic test clip. Real microphone speech and native-language quality 
 - Claude for interpretation and translation
 - Legacy Wispr API transcription
 - Vobiz outbound calls
+- Vobiz inbound dial-in (PIN, signed webhook and spoken objection)
 
 ### Known limits
 
@@ -112,6 +135,7 @@ using a synthetic test clip. Real microphone speech and native-language quality 
 - Vobiz's documentation lists no Malayalam or Tamil voices. Real calls in those
   languages fall back to an in-app notice.
 - Outbound calling on the team's toll-free number is unverified.
+- The inbound number, signature flow and spoken-objection call have not been validated with a live Vobiz number.
 - With a Sarvam key, playback uses generated audio. Without one, device voices vary
   by language. Browsers may block autoplay, so there is always a Listen button.
 - Visit snapshots are stored on this browser, per profile and group, not synced across devices.
@@ -150,13 +174,15 @@ group settings show service availability without credential fields.
 |---|---|---|
 | Sarvam | Recording transcription and spoken playback | Typing, sample phrases, and matching browser voices |
 | Anthropic | Interpretation and translation | Rules and demo phrases |
-| Vobiz | Real phone calls | Simulated phone |
+| Vobiz | Outbound calls and inbound dial-in objections | Simulated phone |
 
 | Environment variable | Purpose | Default |
 |---|---|---|
 | `SARVAM_API_KEY` | Team-owned Sarvam transcription and speech key | Empty |
 | `ANTHROPIC_API_KEY` | Optional team interpretation and translation key | Empty |
-| `PUBLIC_BASE_URL` | Public HTTPS address for phone callbacks | Empty |
+| `PUBLIC_BASE_URL` | Public HTTPS address for phone callbacks, including `POST /api/vobiz/inbound/answer` | Empty |
+| `VOBIZ_INBOUND_NUMBER` | Vobiz dial-in number in E.164 format | Empty |
+| `VOBIZ_AUTH_TOKEN` | Vobiz token used to verify signed inbound webhooks | Empty |
 | `TRUST_PROXY` | Set to `true` behind a hosting proxy | `false` |
 
 ## How it works
