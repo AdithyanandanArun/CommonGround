@@ -65,6 +65,20 @@ export function openDatabase(path: string): DatabaseSync {
   const db = new DatabaseSync(path)
   db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;')
   db.exec(schema)
+  // Preserve existing prototype data while linking a person's memberships across groups.
+  const columns = db.prepare('pragma table_info(members)').all() as { name: string }[]
+  if (!columns.some((column) => column.name === 'profile_id')) {
+    db.exec('alter table members add column profile_id text')
+    db.exec('update members set profile_id = id where profile_id is null')
+  }
+  db.exec('create index if not exists members_profile on members(profile_id)')
+  db.exec('create table if not exists schema_migrations (id text primary key)')
+  if (!db.prepare('select id from schema_migrations where id = ?').get('english_member_preferences_v1')) {
+    transaction(db, () => {
+      db.exec("update members set language = 'en'")
+      db.prepare('insert into schema_migrations (id) values (?)').run('english_member_preferences_v1')
+    })
+  }
   return db
 }
 

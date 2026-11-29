@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DraftResult, GroupState, Session } from '../shared/api'
+import { encodeWav } from '../web/voice/wav'
 import { createApp } from './app'
 import { openDatabase } from './db'
 
@@ -11,9 +12,9 @@ let clock: number
 let context: Awaited<ReturnType<typeof createApp>>
 let db: ReturnType<typeof openDatabase>
 
-const build = async () => {
+const build = async (speechOptions: { sarvamApiKey?: string; sarvamFetch?: typeof fetch } = {}) => {
   db = openDatabase(join(dataDir, 'test.db'))
-  context = await createApp({ db, dataDir, callDelayMs: 1000, now: () => new Date(clock) })
+  context = await createApp({ db, dataDir, callDelayMs: 1000, now: () => new Date(clock), ...speechOptions })
 }
 
 beforeEach(async () => {
@@ -327,5 +328,167 @@ describe('groups and recordings', () => {
     db.close()
     await build()
     expect((await stateOf(daughter)).decisions).toEqual(before)
+  })
+})
+
+describe('profile-based groups', () => {
+  it('shows shared profiles without phone numbers and adds the new group to each selected person', async () => {
+    const { daughter, son, uncle, grandmother } = await demo()
+    const contacts = await send('GET', '/profiles', undefined, son.token)
+    expect(contacts.status).toBe(200)
+    expect(contacts.data.profiles).toHaveLength(3)
+    expect(contacts.data.profiles.some((profile: object) => 'phone' in profile)).toBe(false)
+    const selected = contacts.data.profiles.find((profile: { name: string }) => profile.name === daughter.name)
+    const created = await send('POST', '/groups/from-profiles', { groupName: 'Monday planning', profileIds: [selected.id, selected.id] }, son.token)
+    expect(created.status).toBe(200)
+    const group = created.data as Session
+    const state = await stateOf(group)
+    expect(state.members.map((member) => member.name).sort()).toEqual([daughter.name, son.name].sort())
+    expect(state.members.every((member) => !member.callOpptIn)).toBe(true)
+    const recipient = await send('GET', '/my-groups', undefined, daughter.token)
+    const membership = recipient.data.sessions.find((item: Session) => item.groupId === group.groupId) as Session
+    expect(membership).toBeDefined()
+    expect(membership.profileId).toBe(daughter.profileId)
+    expect((await stateOf(membership)).me.name).toBe(daughter.name)
+    for (const person of [uncle, grandmother]) {
+      const result = await send('GET', '/my-groups', undefined, person.token)
+      expect(result.data.sessions.some((item: Session) => item.groupId === group.groupId)).toBe(false)
+    }
+  })
+
+  it('requires authentication and refuses unrelated or empty profile selections', async () => {
+    const first = await demo()
+    const other = await demo()
+    expect((await send('GET', '/profiles')).status).toBe(401)
+    expect((await send('GET', '/my-groups')).status).toBe(401)
+    expect((await send('POST', '/groups/from-profiles', { groupName: 'Invalid', profileIds: [] }, first.son.token)).status).toBe(400)
+    expect((await send('POST', '/groups/from-profiles', { groupName: 'Invalid', profileIds: [other.daughter.profileId] }, first.son.token)).status).toBe(403)
+  })
+
+  it('joins with the existing profile and avoids duplicate memberships', async () => {
+    const { son } = await demo()
+    const owner = (await send('POST', '/groups', { groupName: 'New group', name: 'Asha', language: 'en' })).data as Session
+    const inviteCode = (await stateOf(owner)).group.inviteCode
+    const first = await send('POST', '/join-with-profile', { inviteCode }, son.token)
+    const second = await send('POST', '/join-with-profile', { inviteCode }, son.token)
+    expect(first.status).toBe(200)
+    expect(second.data.memberId).toBe(first.data.memberId)
+    expect(first.data.profileId).toBe(son.profileId)
+    expect((await stateOf(owner)).members).toHaveLength(2)
+  })
+})
+
+
+describe('team-managed Sarvam speech', () => {
+  const audio = () => Buffer.from(encodeWav(new Float32Array(1600), 16000)).toString('base64')
+  async function enable(fetchImpl: typeof fetch) {
+    await context.app.close()
+    db.close()
+    await build({ sarvamApiKey: 'team-secret-never-return', sarvamFetch: fetchImpl })
+  }
+
+  it('transcribes a recording to a private draft before confirmation changes the plan', async () => {
+    await enable(async () => new Response(JSON.stringify({ transcript: "I can't bring the car." })))
+    const { son } = await demo()
+    const before = await stateOf(son)
+    expect(before.integrations.find((item) => item.id === 'sarvam')?.ready).toBe(true)
+    expect(JSON.stringify(before)).not.toContain('team-secret-never-return')
+    const draft = await send('POST', '/messages', { text: '', language: 'en', audioBase64: audio() }, son.token)
+    expect(draft.status).toBe(200)
+    expect(draft.data.message.text).toBe("I can't bring the car.")
+    expect(draft.data.message.hasAudio).toBe(true)
+    expect((await stateOf(son)).decisions.map((item) => item.status)).toEqual(before.decisions.map((item) => item.status))
+    const { source: _source, ...confirmation } = draft.data.suggestion
+    expect((await send('POST', `/messages/${draft.data.message.id}/confirm`, confirmation, son.token)).status).toBe(200)
+    expect((await stateOf(son)).decisions.filter((item) => item.status === 'reopened')).toHaveLength(2)
+  })
+
+  it('requires membership, validates requests before provider calls, and caches speech per group', async () => {
+    let calls = 0
+    await enable(async () => { calls++; return new Response(JSON.stringify({ audios: [audio()] })) })
+    const { son, daughter } = await demo()
+    const request = { text: 'The appointment is confirmed.', language: 'en', rate: .9 }
+    expect((await send('POST', '/speech', request)).status).toBe(401)
+    expect((await send('POST', '/speech', { ...request, rate: 99 }, son.token)).status).toBe(400)
+    expect((await send('POST', '/speech', { ...request, language: 'invalid' }, son.token)).status).toBe(400)
+    expect(calls).toBe(0)
+    const result = await send('POST', '/speech', request, son.token)
+    expect(result.status).toBe(200)
+    expect(result.data.audios).toEqual([audio()])
+    expect((await send('POST', '/speech', request, daughter.token)).status).toBe(200)
+    expect(calls).toBe(1)
+    const other = await demo()
+    expect((await send('POST', '/speech', request, other.son.token)).status).toBe(200)
+    expect(calls).toBe(2)
+    clock += 60 * 60 * 1000 + 1
+    expect((await send('POST', '/speech', request, son.token)).status).toBe(200)
+    expect(calls).toBe(3)
+  })
+
+  it('does not store a failed transcription and lets users retry without exposing provider errors', async () => {
+    let failing = true
+    await enable(async () => failing ? new Response('private details team-secret-never-return', { status: 403 }) : new Response('{"transcript":"I agree."}'))
+    const { son } = await demo()
+    const request = { text: '', language: 'en', audioBase64: audio() }
+    const before = (await stateOf(son)).messages.length
+    const failed = await send('POST', '/messages', request, son.token)
+    expect(failed.status).toBe(400)
+    expect(JSON.stringify(failed.data)).not.toMatch(/private details|team-secret-never-return/)
+    expect((await stateOf(son)).messages).toHaveLength(before)
+    failing = false
+    expect((await send('POST', '/messages', request, son.token)).status).toBe(200)
+  })
+
+  it('does not call transcription for typed messages and still starts without a speech key', async () => {
+    const { son } = await demo()
+    expect((await stateOf(son)).integrations.find((item) => item.id === 'sarvam')?.ready).toBe(false)
+    expect((await send('POST', '/speech', { text: 'Hello', language: 'en' }, son.token)).status).toBe(400)
+    expect((await send('POST', '/messages', { text: 'Hello', language: 'en' }, son.token)).status).toBe(200)
+  })
+})
+
+describe('English prototype preferences', () => {
+  it('creates every demo member with English input and playback preferences', async () => {
+    const { daughter } = await demo()
+    const group = await stateOf(daughter)
+    expect(group.members.every((member) => member.language === 'en')).toBe(true)
+    expect(group.messages.every((message) => message.language === 'en')).toBe(true)
+  })
+
+  it('migrates existing member preferences without changing original message content', async () => {
+    const { daughter } = await demo()
+    const group = await stateOf(daughter)
+    const original = group.messages[0]!
+    db.exec("update members set language = 'ml'")
+    db.prepare('update messages set language = ?, text = ? where id = ?').run('ml', 'പഴയ സന്ദേശം', original.id)
+    db.prepare('delete from schema_migrations where id = ?').run('english_member_preferences_v1')
+    await context.app.close()
+    db.close()
+    await build()
+    const migrated = await stateOf(daughter)
+    expect(migrated.members.every((member) => member.language === 'en')).toBe(true)
+    expect(migrated.messages.find((message) => message.id === original.id)?.text).toBe('പഴയ സന്ദേശം')
+    expect(migrated.messages.find((message) => message.id === original.id)?.language).toBe('ml')
+  })
+})
+
+describe('profile continuity through the group forms', () => {
+  it('creates a new group under the signed-in profile instead of making a second identity', async () => {
+    const { son } = await demo()
+    const result = await send('POST', '/groups', { groupName: 'Weekend responsibilities', name: 'Ignored identity', language: 'ml' }, son.token)
+    expect(result.status).toBe(200)
+    const created = result.data as Session
+    expect(created.profileId).toBe(son.profileId)
+    expect(created.name).toBe(son.name)
+    expect(created.language).toBe('en')
+    expect((await stateOf(created)).members).toHaveLength(1)
+    expect((await stateOf(created)).me.isAdmin).toBe(true)
+    expect((await stateOf(created)).me.callOpptIn).toBe(false)
+    const memberships = (await send('GET', '/my-groups', undefined, son.token)).data.sessions as Session[]
+    expect(memberships.some((session) => session.groupId === created.groupId)).toBe(true)
+  })
+
+  it('rejects invalid credentials rather than silently creating an anonymous group', async () => {
+    expect((await send('POST', '/groups', { groupName: 'Invalid', name: 'Guest', language: 'en' }, 'invalid-token')).status).toBe(401)
   })
 })

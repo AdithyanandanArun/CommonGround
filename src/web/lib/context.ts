@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { GroupState, Session } from '../../shared/api'
 import type { Translate } from '../i18n'
+import type { PlanVisit } from './plan'
 import type { Api } from './api'
 
 export type GroupContextValue = {
@@ -10,6 +11,10 @@ export type GroupContextValue = {
   t: Translate
   run: (action: () => Promise<unknown>) => Promise<boolean>
   busy: boolean
+  previousVisit?: PlanVisit
+  recapEntry: number
+  spokenRecapEntry: { current: number }
+  active: boolean
 }
 
 export const GroupContext = createContext<GroupContextValue | null>(null)

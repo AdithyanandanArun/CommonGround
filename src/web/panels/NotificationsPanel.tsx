@@ -21,10 +21,11 @@ export function NotificationsPanel() {
     .filter((n) => n.memberId === me.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
-  const decisionText = (decisionId: string) => {
-    const decision = state.decisions.find((d) => d.id === decisionId)
+  const decisionText = (notification: NotificationView) => {
+    const decision = state.decisions.find((d) => d.id === notification.decisionId)
     if (!decision) return ''
     const current = decision.versions[decision.versions.length - 1]
+    if (current?.number !== notification.version || notification.kind === 'agreed' && decision.status !== 'agreed') return t('outdatedUpdate')
     return decision.translations[me.language] ?? current?.text ?? ''
   }
 
@@ -52,7 +53,7 @@ export function NotificationsPanel() {
               className={notification.read ? 'panel-item' : 'panel-item panel-unread'}
             >
               <p className="panel-item-name">{t(KIND_LABELS[notification.kind])}</p>
-              <p>{decisionText(notification.decisionId)}</p>
+              <p>{decisionText(notification)}</p>
               <p className="panel-note">
                 {t('version')} {notification.version} ·{' '}
                 <time dateTime={notification.createdAt}>{formatTime(notification.createdAt)}</time>

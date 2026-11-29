@@ -127,6 +127,7 @@ export async function createApp(options: AppOptions) {
 
   app.post('/api/groups', strict, async (request) => {
     const body = validate.asBody(request.body)
+    if (request.headers.authorization) return service.createGroupAs(me(request), validate.text(body, 'groupName', 60))
     return service.createGroup({
       groupName: validate.text(body, 'groupName', 60),
       name: validate.text(body, 'name', 40),
@@ -153,7 +154,27 @@ export async function createApp(options: AppOptions) {
     })
   })
 
+  app.get('/api/profiles', async (request) => ({ profiles: service.profiles(me(request)) }))
+  app.get('/api/my-groups', async (request) => ({ sessions: service.myGroups(me(request)) }))
+  app.post('/api/join-with-profile', strict, async (request) => {
+    const body = validate.asBody(request.body)
+    return service.joinWithProfile(me(request), validate.text(body, 'inviteCode', 64))
+  })
+  app.post('/api/groups/from-profiles', strict, async (request) => {
+    const body = validate.asBody(request.body)
+    return service.createGroupWithProfiles(me(request), validate.text(body, 'groupName', 60), validate.ids(body, 'profileIds'))
+  })
+
   app.get('/api/state', async (request) => service.state(me(request)))
+
+  app.post('/api/speech', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const member = me(request)
+    const body = validate.asBody(request.body)
+    const rate = body.rate ?? .9
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < .7 || rate > 1.2) throw badRequest('Invalid speaking speed')
+    reply.header('cache-control', 'no-store')
+    return service.speech(member, validate.text(body, 'text', 2000), validate.language(body), rate)
+  })
 
   app.post(
     '/api/messages',

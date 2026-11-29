@@ -87,7 +87,7 @@ export type NotificationView = {
   createdAt: string
 }
 
-export type IntegrationId = 'wispr' | 'llm' | 'vobiz'
+export type IntegrationId = 'sarvam' | 'wispr' | 'llm' | 'vobiz'
 
 export type IntegrationView = {
   id: IntegrationId
@@ -121,7 +121,10 @@ export type GroupState = {
   integrations: IntegrationView[]
 }
 
+export type ProfileView = { id: string; name: string; language: Language }
+
 export type Session = {
+  profileId?: string
   token: string
   groupId: string
   memberId: string
@@ -143,3 +146,5 @@ export type WithdrawBody = { reason: string }
 export type CallDigitBody = { digit: string }
 export type SettingsBody = Partial<Record<SettingKey, string>>
 export type SocketEvent = { type: 'state'; state: GroupState }
+
+export type SpeechAudio = { audios: string[] }

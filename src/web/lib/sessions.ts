@@ -6,7 +6,7 @@ const activeKey = 'common-ground.active-token'
 export function getSessions(): Session[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(sessionsKey) ?? '[]')
-    return Array.isArray(parsed) ? parsed as Session[] : []
+    return Array.isArray(parsed) ? (parsed as Session[]).map((session) => ({ ...session, language: 'en' as const })) : []
   } catch {
     return []
   }
@@ -34,7 +34,7 @@ export function removeSession(token: string): Session[] {
 }
 
 export function storeSession(session: Session): Session[] {
-  const sessions = getSessions().filter((item) => item.token !== session.token)
+  const sessions = getSessions().filter((item) => item.memberId !== session.memberId)
   sessions.push(session)
   saveSessions(sessions, session.token)
   return sessions

@@ -5,11 +5,13 @@ const TARGET_RATE = 16000
 const MAX_SECONDS = 120
 const TIMESLICE_MS = 1000
 
-export type RecorderStatus = 'idle' | 'recording' | 'unavailable'
+export type RecorderStatus = 'idle' | 'starting' | 'recording' | 'unavailable'
 
 export type Recorder = {
   status: RecorderStatus
   seconds: number
+  clip?: string
+  error?: 'recordingFailed'
   start: () => Promise<void>
   stop: () => Promise<string | undefined>
   cancel: () => void
@@ -63,6 +65,8 @@ async function finalize(session: Session, keep: boolean): Promise<string | undef
 }
 
 export function useRecorder(): Recorder {
+  const [error, setError] = useState<'recordingFailed'>()
+  const [clip, setClip] = useState<string>()
   const [status, setStatus] = useState<RecorderStatus>('idle')
   const [seconds, setSeconds] = useState(0)
   const sessionRef = useRef<Session | null>(null)
@@ -79,7 +83,10 @@ export function useRecorder(): Recorder {
     window.clearTimeout(session.cap)
     setStatus('idle')
     setSeconds(0)
-    return finalize(session, keep)
+    const generation = generationRef.current
+    const result = finalize(session, keep)
+    void result.then((audio) => { if (mountedRef.current && generation === generationRef.current) { setClip(audio); if (keep && !audio) setError('recordingFailed') } })
+    return result
   }, [])
 
   const start = useCallback(async () => {
@@ -90,8 +97,12 @@ export function useRecorder(): Recorder {
       return
     }
 
+    setClip(undefined)
+    pendingResultRef.current = null
     const generation = ++generationRef.current
     startingRef.current = true
+    setError(undefined)
+    setStatus('starting')
     let stream: MediaStream
     try {
       stream = await media.getUserMedia({ audio: true })
@@ -155,6 +166,8 @@ export function useRecorder(): Recorder {
   const cancel = useCallback(() => {
     generationRef.current += 1
     pendingResultRef.current = null
+    setClip(undefined)
+    setError(undefined)
     void end(false)
   }, [end])
 
@@ -168,5 +181,5 @@ export function useRecorder(): Recorder {
     }
   }, [end])
 
-  return { status, seconds, start, stop, cancel }
+  return { status, seconds, clip, error, start, stop, cancel }
 }

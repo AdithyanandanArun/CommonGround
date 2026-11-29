@@ -30,13 +30,16 @@ export function DecisionCard({ decision }: Props) {
   const heard = (version?.eligibleMemberIds ?? []).filter((id) => heardIds.includes(id))
   const notHeard = decision.unacknowledged
   const dependencies = decision.dependsOn.map((id) => state.decisions.find((item) => item.id === id)).filter((item): item is DecisionView => Boolean(item))
+  const previousArrangement = decision.status === 'reopened' && version?.reason !== version?.text
   const statusKey = decision.status === 'agreed' ? 'statusAgreed' : decision.status === 'withdrawn' ? 'statusWithdrawn' : decision.status === 'reopened' ? 'statusReopened' : 'statusOpen'
 
   return <article className={`decision-card status-${decision.status}`}>
     <div className="decision-heading"><span className={`status-badge badge-${decision.status}`}>{t(statusKey)}</span><span className="version-label">{t('version')} {version?.number ?? 1}</span></div>
-    <p className="decision-text" lang={language}>{text}</p>
+    {previousArrangement && <p className="decision-context-label">{t('previousArrangement')}</p>}
+    <p className={`decision-text ${previousArrangement ? 'superseded-text' : ''}`} lang={language}>{text}</p>
+    {previousArrangement && version?.reason && <p className="decision-change-note"><strong>{t('kindChange')}:</strong> {reasonText(version.reason)}</p>}
     {!translated && <span className="untranslated-tag">{t('untranslated')}</span>}
-    {text && <div className="message-actions"><ListenButton text={text} language={language} /></div>}
+    {text && !previousArrangement && <div className="message-actions"><ListenButton text={decision.status === 'agreed' ? text : `${t('notDecidedYet')}. ${text}`} language={language} /></div>}
     <div className="vote-summary" aria-label={`${agreed.length} ${t('agreeCount')}, ${objected.length} ${t('objectCount')}, ${silent.length} ${t('silentCount')}`}>
       <VoterGroup label={t('agreeCount')} ids={agreed.map((vote) => vote.memberId)} memberName={memberName} />
       <VoterGroup label={t('objectCount')} ids={objected.map((vote) => vote.memberId)} memberName={memberName} />

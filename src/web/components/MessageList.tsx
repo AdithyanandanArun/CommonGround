@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Languages, Sparkles, Activity, MessageSquare } from 'lucide-react'
+import { localizedDecision } from '../lib/text'
+import { languageNames } from '../i18n'
 import { AudioButton } from '../voice/AudioButton'
 import { ListenButton } from '../voice/ListenButton'
 import { useGroup } from '../lib/context'
@@ -12,7 +15,10 @@ export function MessageList() {
   const { state, api, t } = useGroup()
   const listRef = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
+  const [originalIds, setOriginalIds] = useState<string[]>([])
   const [awayFromBottom, setAwayFromBottom] = useState(false)
+  const reopened = state.decisions.filter((decision) => decision.status === 'reopened')
+  const standing = state.decisions.filter((decision) => decision.status === 'agreed')
   const messages = state.messages.filter((message) => message.status === 'posted')
 
   useEffect(() => {
@@ -32,16 +38,25 @@ export function MessageList() {
       {messages.length === 0 ? <p className="empty-state">{t('noMessages')}</p> : messages.map((message) => {
         const author = state.members.find((member) => member.id === message.memberId)?.name ?? state.me.name
         const translation = message.translations[state.me.language]
-        const shown = translation ?? message.text
+        const original = originalIds.includes(message.id)
+        const shown = original ? message.text : translation ?? message.text
         const untranslated = !translation && message.language !== state.me.language
-        return <article className={`message-card ${message.memberId === state.me.id ? 'own' : ''}`} key={message.id}>
-          <div className="message-meta"><strong>{author}</strong><time dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}</time></div>
-          <span className="kind-tag">{t(kindKeys[message.kind])}</span>
-          <p className="message-text" lang={translation ? state.me.language : message.language}>{shown}</p>
-          {untranslated && <span className="untranslated-tag">{t('untranslated')}</span>}
-          <div className="message-actions"><ListenButton text={shown} language={translation ? state.me.language : message.language} />{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
-        </article>
+        const mine = message.memberId === state.me.id
+        return <div className={`message-row ${mine ? 'message-mine' : ''}`} key={message.id}>
+          {!mine && <span className={`avatar avatar-small avatar-${['violet', 'orange', 'green', 'blue'][Math.max(0, state.members.findIndex((member) => member.id === message.memberId)) % 4]}`} aria-hidden="true">{author.split(/\s+/).map((part) => part[0]).slice(0, 2).join('')}</span>}
+          <div className="message-stack"><article className={`voice-bubble ${mine ? 'bubble-mine' : ''}`}>
+            <div className="bubble-meta"><strong>{author}</strong>{message.kind !== 'chat' && <span className="intent-tag"><Sparkles size={12} />{t(kindKeys[message.kind])}</span>}</div>
+            <div className="message-actions"><ListenButton text={shown} language={!original && translation ? state.me.language : message.language} />{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
+            <p className="message-text" lang={!original && translation ? state.me.language : message.language}>{shown}</p>
+            <div className="translation-row"><span><Languages size={13} />{languageNames[message.language]}{untranslated && ` · ${t('untranslated')}`}</span>{translation && <button onClick={() => setOriginalIds((ids) => original ? ids.filter((id) => id !== message.id) : [...ids, message.id])}>{t(original ? 'showTranslation' : 'viewOriginal')}</button>}</div>
+          </article><time className="message-time" dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}{mine && <span className="double-check"> ✓</span>}</time></div>
+        </div>
       })}
+      {reopened.length > 0 && <article className="decision-card status-reopened change-summary">
+        <div className="decision-card-head"><Activity /><div><small>{t('kindChange')}</small><h2>{t('needsAttention')}</h2></div><span className="status-badge badge-reopened">{t('statusReopened')}</span></div>
+        <div className="impact-grid"><div><strong className="impact-label affected">{t('statusReopened')}</strong>{reopened.map((decision) => <p key={decision.id}><span className="node-dot coral" />{localizedDecision(decision, state.me.language).text}</p>)}</div><div><strong className="impact-label safe">{t('statusAgreed')}</strong>{standing.map((decision) => <p key={decision.id}><span className="node-dot green" />{localizedDecision(decision, state.me.language).text}</p>)}</div></div>
+        <button className="button button-primary" onClick={() => document.querySelector<HTMLTextAreaElement>('.voice-composer textarea')?.focus()}><MessageSquare />{t('conversation')}</button>
+      </article>}
     </div>
     {awayFromBottom && <button className="new-messages" onClick={() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }); setAwayFromBottom(false) }}>{t('conversation')}</button>}
   </>

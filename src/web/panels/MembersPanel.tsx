@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Check, Copy, UserPlus } from 'lucide-react'
-import { LANGUAGES, type Language } from '../../shared/api'
+import { type Language } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
 import './panels.css'
@@ -30,7 +30,7 @@ export function MembersPanel() {
   }
 
   const [name, setName] = useState('')
-  const [language, setLanguage] = useState<Language>(me.language)
+  const [language, setLanguage] = useState<Language>('en')
   const [phone, setPhone] = useState('')
   const [callOptIn, setCallOptIn] = useState(false)
   const [addNote, setAddNote] = useState<{ text: string; error: boolean } | null>(null)
@@ -42,7 +42,7 @@ export function MembersPanel() {
     )
     if (ok) {
       setName('')
-      setLanguage(me.language)
+      setLanguage('en')
       setPhone('')
       setCallOptIn(false)
       setAddNote(null)
@@ -129,7 +129,7 @@ export function MembersPanel() {
               value={language}
               onChange={(event) => setLanguage(event.target.value as Language)}
             >
-              {LANGUAGES.map((option) => (
+              {(['en'] as const).map((option) => (
                 <option key={option} value={option}>
                   {languageNames[option]}
                 </option>

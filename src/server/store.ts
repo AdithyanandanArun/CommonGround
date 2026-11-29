@@ -16,6 +16,7 @@ export type GroupRow = { id: string; name: string; inviteCode: string; isDemo: b
 export type MemberRow = {
   id: string
   groupId: string
+  profileId: string
   name: string
   language: Language
   phone?: string
@@ -73,6 +74,7 @@ export function createStore(db: DatabaseSync) {
   const toMember = (row: Row): MemberRow => ({
     id: row.id,
     groupId: row.group_id,
+    profileId: row.profile_id ?? row.id,
     name: row.name,
     language: row.language,
     phone: row.phone ?? undefined,
@@ -160,10 +162,10 @@ export function createStore(db: DatabaseSync) {
 
     deleteGroup: (id: string) => run('delete from groups where id = ?', id),
 
-    createMember(member: Omit<MemberRow, 'id'>, at: string): MemberRow {
+    createMember(member: Omit<MemberRow, 'id' | 'profileId'> & { profileId?: string }, at: string): MemberRow {
       const id = randomUUID()
       run(
-        'insert into members values (?, ?, ?, ?, ?, ?, ?, ?)',
+        'insert into members (id, group_id, name, language, phone, call_opt_in, is_admin, created_at, profile_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id,
         member.groupId,
         member.name,
@@ -172,8 +174,9 @@ export function createStore(db: DatabaseSync) {
         member.callOpptIn ? 1 : 0,
         member.isAdmin ? 1 : 0,
         at,
+        member.profileId ?? id,
       )
-      return { ...member, id }
+      return { ...member, id, profileId: member.profileId ?? id }
     },
 
     updateMember: (member: MemberRow) =>
@@ -190,6 +193,15 @@ export function createStore(db: DatabaseSync) {
       all('select * from members where group_id = ? order by created_at, rowid', groupId).map(
         toMember,
       ),
+
+    memberships: (profileId: string) =>
+      all('select * from members where profile_id = ? order by created_at, rowid', profileId).map(toMember),
+
+    contacts: (profileId: string) =>
+      all(`select distinct other.* from members other
+        join members mine on mine.group_id = other.group_id
+        where mine.profile_id = ? and other.profile_id != ?
+        order by other.name`, profileId, profileId).map(toMember),
 
     createSession(memberId: string): string {
       const token = randomBytes(32).toString('base64url')

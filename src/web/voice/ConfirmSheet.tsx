@@ -37,7 +37,7 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
   const replaces = showsDependencies && reopened.length > 0
   const replacing = replaces && reopened.some((decision) => decision.id === targetId)
   const targets = needsTarget ? openDecisions : reopened
-  const canConfirm = text.trim().length > 0 && (!needsTarget || targetId !== '') && !busy
+  const canConfirm = text.trim().length > 0 && (!needsTarget || targets.some((decision) => decision.id === targetId)) && !busy
 
   useEffect(() => {
     const dialog = dialogRef.current

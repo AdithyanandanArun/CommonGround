@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createApp } from './app'
 import { openDatabase } from './db'
+
+if (existsSync('.env')) process.loadEnvFile('.env')
 
 const port = Number(process.env.PORT) || 3000
 const host = process.env.HOST || '0.0.0.0'
@@ -14,6 +17,8 @@ const { app, service } = await createApp({
   db,
   dataDir,
   publicBaseUrl,
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY,
+  sarvamApiKey: process.env.SARVAM_API_KEY,
   webDir: 'dist/web',
   trustProxy: process.env.TRUST_PROXY === 'true',
 })

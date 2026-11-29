@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { SarvamError, synthesizeWithSarvam, transcribeWithSarvam } from '../adapters/sarvam'
 import { interpret } from '../adapters/interpreter'
 import { translate } from '../adapters/translate'
 import { transcribeWithWispr } from '../adapters/wispr'
@@ -44,6 +45,9 @@ import { createStore, type CallRow, type MemberRow, type MessageRow, type Stored
 export type ServiceOptions = {
   db: DatabaseSync
   dataDir: string
+  anthropicApiKey?: string
+  sarvamApiKey?: string
+  sarvamFetch?: typeof fetch
   publicBaseUrl?: string
   callDelayMs?: number
   now?: () => Date
@@ -65,10 +69,16 @@ export function createService(options: ServiceOptions) {
   const callDelayMs = options.callDelayMs ?? 4000
   const starting = new Set<string>()
 
+  let transcriptionsInFlight = 0
+  const speechCache = new Map<string, { audios: string[]; expires: number }>()
+  const speechPending = new Map<string, Promise<{ audios: string[] }>>()
+  let speechCacheBytes = 0
+  const sarvamKey = options.sarvamApiKey?.trim()
+
   const audioPath = (messageId: string) => join(audioDir, `${messageId}.wav`)
 
   function settingsOf(groupId: string) {
-    return store.settings(groupId)
+    return { ...store.settings(groupId), ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}) }
   }
 
   function vobizConfig(groupId: string) {
@@ -93,6 +103,7 @@ export function createService(options: ServiceOptions) {
       missing: absent,
     })
     return [
+      build('sarvam', sarvamKey ? [] : ['SARVAM_API_KEY']),
       build('wispr', missing('wispr_api_key')),
       build('llm', missing('anthropic_api_key')),
       build('vobiz', [
@@ -109,6 +120,7 @@ export function createService(options: ServiceOptions) {
       token: store.createSession(member.id),
       groupId: group.id,
       memberId: member.id,
+      profileId: member.profileId,
       name: member.name,
       language: member.language,
       groupName: group.name,
@@ -568,7 +580,16 @@ export function createService(options: ServiceOptions) {
   ): Promise<DraftResult> {
     const settings = settingsOf(member.groupId)
     let text = input.text
-    if (!text && input.audio && settings.wispr_api_key) {
+    if (!text && input.audio && sarvamKey) {
+      if (transcriptionsInFlight >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
+      transcriptionsInFlight += 1
+      try {
+        text = (await transcribeWithSarvam({ audio: input.audio, language: input.language, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })).text
+      } catch (error) {
+        throw badRequest(error instanceof SarvamError ? error.message : 'Could not read the recording. Please record again.')
+      } finally { transcriptionsInFlight -= 1 }
+    }
+    if (!text && input.audio && !sarvamKey && settings.wispr_api_key) {
       try {
         const result = await transcribeWithWispr({
           audioBase64: input.audio.toString('base64'),
@@ -648,6 +669,76 @@ export function createService(options: ServiceOptions) {
     vobizConfig,
     audioPath,
 
+    async speech(member: MemberRow, text: string, language: Language, rate: number) {
+      if (!sarvamKey) throw badRequest('Voice service is not configured. You can still read the plan.')
+      const key = createHash('sha256').update(JSON.stringify([member.groupId, text, language, rate])).digest('hex')
+      const cached = speechCache.get(key)
+      if (cached && cached.expires > now().getTime()) return { audios: cached.audios }
+      if (speechPending.has(key)) return speechPending.get(key)!
+      if (speechPending.size >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
+      const generate = async () => {
+        try {
+          const result = await synthesizeWithSarvam({ text, language, rate, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })
+          const bytes = result.audios.reduce((sum, audio) => sum + audio.length, 0)
+          for (const [id, entry] of speechCache) {
+            if (entry.expires <= now().getTime() || speechCache.size >= 100 || speechCacheBytes + bytes > 20 * 1024 * 1024) {
+              speechCacheBytes -= entry.audios.reduce((sum, audio) => sum + audio.length, 0)
+              speechCache.delete(id)
+            }
+          }
+          speechCache.set(key, { ...result, expires: now().getTime() + 60 * 60 * 1000 })
+          speechCacheBytes += bytes
+          return result
+        } catch (error) { throw badRequest(error instanceof SarvamError ? error.message : 'Could not generate speech. Please try again.') }
+        finally { speechPending.delete(key) }
+      }
+      const pending = generate()
+      speechPending.set(key, pending)
+      return pending
+    },
+
+    profiles(member: MemberRow) {
+      const unique = new Map(store.contacts(member.profileId).map((contact) => [contact.profileId, contact]))
+      return [...unique.values()].map((contact) => ({ id: contact.profileId, name: contact.name, language: contact.language }))
+    },
+
+    myGroups(member: MemberRow) {
+      return store.memberships(member.profileId).map(sessionFor)
+    },
+
+    joinWithProfile(member: MemberRow, inviteCode: string): Session {
+      const group = store.groupByInvite(inviteCode)
+      if (!group) throw notFound('Invite not found')
+      const existing = store.memberships(member.profileId).find((entry) => entry.groupId === group.id)
+      if (existing) return sessionFor(existing)
+      if (store.members(group.id).length >= MAX_MEMBERS) throw conflict('This group is full')
+      return commit(group.id, () => sessionFor(store.createMember({ ...member, groupId: group.id, isAdmin: false, callOpptIn: false }, stamp())))
+    },
+
+    createGroupAs(member: MemberRow, groupName: string): Session {
+      return transaction(db, () => {
+        const group = store.createGroup(groupName, false, stamp())
+        return sessionFor(store.createMember({ ...member, groupId: group.id, isAdmin: true, callOpptIn: false }, stamp()))
+      })
+    },
+
+    createGroupWithProfiles(member: MemberRow, groupName: string, profileIds: string[]): Session {
+      const ids = [...new Set(profileIds)].filter((id) => id !== member.profileId)
+      if (!ids.length) throw badRequest('Select at least one person')
+      if (ids.length + 1 > MAX_MEMBERS) throw badRequest('Too many members')
+      const contacts = new Map(store.contacts(member.profileId).map((contact) => [contact.profileId, contact]))
+      if (ids.some((id) => !contacts.has(id))) throw forbidden('Choose people from your existing groups')
+      return transaction(db, () => {
+        const group = store.createGroup(groupName, false, stamp())
+        const owner = store.createMember({ ...member, groupId: group.id, isAdmin: true, callOpptIn: false }, stamp())
+        for (const id of ids) {
+          const contact = contacts.get(id)!
+          store.createMember({ ...contact, groupId: group.id, isAdmin: false, callOpptIn: false }, stamp())
+        }
+        return sessionFor(owner)
+      })
+    },
+
     createGroup(input: {
       groupName: string
       name: string
@@ -720,7 +811,7 @@ export function createService(options: ServiceOptions) {
       )
     },
 
-    updateMe(member: MemberRow, changes: Partial<Omit<MemberRow, 'id' | 'groupId' | 'isAdmin'>>) {
+    updateMe(member: MemberRow, changes: Partial<Omit<MemberRow, 'id' | 'profileId' | 'groupId' | 'isAdmin'>>) {
       commit(member.groupId, () => store.updateMember({ ...member, ...changes }))
     },
 

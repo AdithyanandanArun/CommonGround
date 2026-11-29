@@ -9,6 +9,7 @@ export function AudioButton({ src }: { src: string }) {
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    setFailed(false)
     return () => {
       const audio = audioRef.current
       audioRef.current = null

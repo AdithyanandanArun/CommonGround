@@ -74,10 +74,10 @@ export const demoMembers: {
   callOptIn: boolean
   isAdmin: boolean
 }[] = [
-  { key: 'daughter', name: 'Meera', language: 'ml', callOptIn: false, isAdmin: true },
+  { key: 'daughter', name: 'Meera', language: 'en', callOptIn: false, isAdmin: true },
   { key: 'son', name: 'Arjun', language: 'en', callOptIn: false, isAdmin: false },
-  { key: 'uncle', name: 'Ravi', language: 'hi', callOptIn: false, isAdmin: false },
-  { key: 'grandmother', name: 'Ammini', language: 'ml', phone: '+910000000000', callOptIn: true, isAdmin: false },
+  { key: 'uncle', name: 'Ravi', language: 'en', callOptIn: false, isAdmin: false },
+  { key: 'grandmother', name: 'Ammini', language: 'en', phone: '+910000000000', callOptIn: true, isAdmin: false },
 ]
 
 export const demoMessages: {
@@ -94,8 +94,8 @@ export const demoMessages: {
     key: 'appointment',
     author: 'daughter',
     kind: 'proposal',
-    language: 'ml',
-    text: 'തിങ്കളാഴ്ചത്തേക്ക് അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യാം.',
+    language: 'en',
+    text: phrasebook[0]!.en!,
     affects: ['grandmother'],
     dependsOn: [],
     agreedBy: ['son', 'uncle'],
@@ -124,8 +124,8 @@ export const demoMessages: {
     key: 'accompany',
     author: 'uncle',
     kind: 'commitment',
-    language: 'hi',
-    text: 'मैं उनके साथ जाऊँगा।',
+    language: 'en',
+    text: phrasebook[3]!.en!,
     affects: ['uncle', 'grandmother'],
     dependsOn: ['appointment'],
     agreedBy: ['daughter'],

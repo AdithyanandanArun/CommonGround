@@ -1,5 +1,7 @@
 import type {
   AddMemberBody,
+  Language,
+  SpeechAudio,
   ConfirmBody,
   CreateGroupBody,
   DraftBody,
@@ -7,7 +9,6 @@ import type {
   GroupState,
   JoinBody,
   Session,
-  SettingsBody,
   UpdateMeBody,
 } from '../../shared/api'
 
@@ -20,13 +21,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, token?: string, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (token) headers.authorization = `Bearer ${token}`
   const response = await fetch(`/api${path}`, {
     method,
     headers,
+    signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await response.json().catch(() => ({}))
@@ -49,6 +51,9 @@ export function createApi(token: string) {
     request<T>(method, path, body, token)
 
   return {
+    createGroup: (groupName: string) => call<Session>('POST', '/groups', { groupName }),
+    joinWithProfile: (inviteCode: string) => call<Session>('POST', '/join-with-profile', { inviteCode }),
+    speech: (text: string, language: Language, rate: number, signal?: AbortSignal) => request<SpeechAudio>('POST', '/speech', { text, language, rate }, token, signal),
     state: () => call<GroupState>('GET', '/state'),
     draft: (body: DraftBody) => call<DraftResult>('POST', '/messages', body),
     confirm: (id: string, body: ConfirmBody) => call('POST', `/messages/${id}/confirm`, body),
@@ -61,7 +66,6 @@ export function createApi(token: string) {
     addMember: (body: AddMemberBody) => call('POST', '/members', body),
     updateMe: (body: UpdateMeBody) => call('PATCH', '/me', body),
     readNotification: (id: string) => call('POST', `/notifications/${id}/read`, {}),
-    saveSettings: (body: SettingsBody) => call('PUT', '/settings', body),
     answerCall: (id: string) => call('POST', `/calls/${id}/answer`, {}),
     declineCall: (id: string) => call('POST', `/calls/${id}/decline`, {}),
     pressDigit: (id: string, digit: string) => call('POST', `/calls/${id}/digit`, { digit }),

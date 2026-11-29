@@ -25,8 +25,8 @@ Open http://localhost:3000.
 
 ## Try the demo
 
-1. Choose **Try the demo family**. It opens as Meera, in Malayalam.
-2. Use the person menu at the top to switch to **Arjun**, in English.
+1. Choose **Try the demo family**. It opens the hospital conversation as Meera, in English.
+2. Use the person menu to switch to **Arjun**, in English.
 3. Choose the sample **I can't bring the car.**, press **Send**, then confirm.
 4. Transport and the 9 AM pickup reopen. The hospital appointment stays agreed.
 5. Open **Phone** and answer the grandmother's simulated call. Press 1 to confirm
@@ -35,13 +35,43 @@ Open http://localhost:3000.
    reopened transport plan.
 7. Agree as **Arjun** and **Ravi**. A new call is made about the taxi.
 
-## Voice input with Wispr Flow
+## Voice input and playback
 
-Select the microphone button, then dictate into the message box with the
-[Wispr Flow](https://wisprflow.ai) app. The browser records the original audio
-separately. Typing also works. For Tamil, select the language in Flow's settings.
+The current prototype uses English for every member’s input and generated speech.
+Existing member preferences are migrated to English on startup; original messages
+and recordings remain intact. Multilingual adapters remain available for future use.
 
+The team configures one Sarvam key on the server. People using the app never enter keys.
+
+1. Copy `.env.example` to `.env` and fill in `SARVAM_API_KEY`.
+2. Run `docker compose up --build -d` (recreate the container after changing the key).
+3. Open a group, tap the mic, speak, and tap stop. The app transcribes the recording
+   and opens the editable confirmation sheet. No decision changes before confirmation.
+4. **Hear the current plan** and message Listen buttons use Sarvam audio when configured.
+
+For local development, `npm start` and `npm run dev` also read the ignored `.env` file.
+Do not prefix the key with `VITE_`, commit it, or paste it into group settings.
 Microphone access needs `localhost` or HTTPS.
+
+Sarvam uses Saaras v4 transcription and Bulbul v3 playback with language-specific voices.
+Recaps select facts from current engine states and confirmed messages, then use multilingual
+templates. Obsolete commitments, repeated votes and draft messages are excluded from speech.
+Unknown short proposals are attributed and quoted; long wording stays in decision details.
+On return, narration includes only changed decisions and new constraints since the last
+active visit. It does not repeat unchanged context. No important changes means no automatic
+playback; **Hear the full current plan** remains available. Switching groups, leaving the
+window, and backgrounding the tab save the last active snapshot. Background live updates
+do not advance that snapshot. Visit tracking is local to this browser.
+The recap does not require an Anthropic key.
+
+Long recordings are split into 25-second WAV chunks for REST transcription; original
+recordings remain intact. Plan audio is cached on the server for one hour, scoped to the
+group, language, text and speaking speed, with bounded memory. Speech requests require a
+group session and have rate and concurrency limits.
+
+Without a Sarvam key, typing, sample phrases, confirmation and decisions still work.
+Browser speech is a fallback only when a matching language voice is installed.
+Real-provider quality, account access and available credits must be checked with a live key.
 
 ## Current status
 
@@ -53,22 +83,26 @@ Updated 29 November 2026.
 |---|---|
 | Decision engine | Majority voting, blocking objections, versions, dependencies, selective reopening |
 | Acknowledgement | Tracked separately from agreement, per decision version |
-| Groups | Create, invite link, join, several people connected live |
+| Groups | Conversation sidebar, group creation, invite link, joining, and live updates |
+| Plan recap | On return, only important changes since leaving; silent if unchanged. Full current plan is available separately |
 | Languages | Interface and call scripts in four languages |
 | Interpretation | Keyword rules, always confirmed by the speaker |
 | Simulated phone | Identity check, keypad, retries, duplicate protection, in-app fallback |
 | Settings | Shows "Key not set" for each optional service |
 | Storage | SQLite and original recordings on a Docker volume |
 | Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 109 passing |
+| Tests | 148 passing |
 
 The demo steps above were also run in a desktop browser. A 360px-wide layout was
 checked for sideways scrolling.
 
+Sarvam English speech generation and transcription were also verified against the live API
+using a synthetic test clip. Real microphone speech and native-language quality still need review.
+
 ### Built but not tested with real services
 
 - Claude for interpretation and translation
-- Wispr API transcription
+- Legacy Wispr API transcription
 - Vobiz outbound calls
 
 ### Known limits
@@ -78,18 +112,19 @@ checked for sideways scrolling.
 - Vobiz's documentation lists no Malayalam or Tamil voices. Real calls in those
   languages fall back to an in-app notice.
 - Outbound calling on the team's toll-free number is unverified.
-- Spoken playback uses the device's voices, which vary by language. Browsers may
-  block autoplay, so there is always a Listen button.
+- With a Sarvam key, playback uses generated audio. Without one, device voices vary
+  by language. Browsers may block autoplay, so there is always a Listen button.
+- Visit snapshots are stored on this browser, per profile and group, not synced across devices.
 - There are no passwords. Keep invite links private and use fictional data.
-- API keys are stored unencrypted in the server's database. They are never sent
-  back to the browser.
+- The team speech key stays in server environment configuration. Legacy group keys
+  remain unencrypted in SQLite; the ordinary settings screen no longer edits keys.
 
 ## What still needs to be done
 
 ### Before submission
 
 - [ ] Run `docker compose up --build` from a fresh clone on a team computer
-- [ ] Test recording and Wispr Flow dictation at the same time
+- [ ] Test Sarvam transcription and playback with a real key and native speakers
 - [ ] Test on real phones, including Malayalam and Tamil playback
 - [ ] Have native speakers check the Malayalam, Hindi and Tamil text
 - [ ] Choose a host and deploy with HTTPS, WebSockets and a persistent disk
@@ -108,16 +143,19 @@ checked for sideways scrolling.
 
 ## Optional services
 
-Nothing here is required. The group admin adds keys under **Settings**.
+Nothing here is required to start the app. The team configures keys on the server;
+group settings show service availability without credential fields.
 
 | Service | Used for | Without it |
 |---|---|---|
-| Wispr API | Transcribing recordings | Wispr Flow app or typing |
+| Sarvam | Recording transcription and spoken playback | Typing, sample phrases, and matching browser voices |
 | Anthropic | Interpretation and translation | Rules and demo phrases |
 | Vobiz | Real phone calls | Simulated phone |
 
 | Environment variable | Purpose | Default |
 |---|---|---|
+| `SARVAM_API_KEY` | Team-owned Sarvam transcription and speech key | Empty |
+| `ANTHROPIC_API_KEY` | Optional team interpretation and translation key | Empty |
 | `PUBLIC_BASE_URL` | Public HTTPS address for phone callbacks | Empty |
 | `TRUST_PROXY` | Set to `true` behind a hosting proxy | `false` |
 
@@ -131,7 +169,7 @@ means "I have heard this", not "I agree".
 |---|---|
 | `src/engine` | Voting, versions, dependencies and reopening |
 | `src/calls` | Call policy, keypad flow and Vobiz |
-| `src/adapters` | Interpretation, translation and Wispr |
+| `src/adapters` | Interpretation, translation, Sarvam and legacy Wispr |
 | `src/server` | API, live updates and database |
 | `src/web` | React app |
 | `src/demo` | Demo family and phrases |
@@ -154,6 +192,8 @@ For live reload, run `npm run dev` and `npm run dev:web` in two terminals, then 
 http://localhost:5173.
 
 ## Documentation
+
+- [Prototype handoff](HANDOFF.md)
 
 - [Idea](Idea.md)
 - [Requirements](Requirements.md)

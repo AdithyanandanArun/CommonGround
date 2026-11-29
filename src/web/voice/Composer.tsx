@@ -1,8 +1,9 @@
-import { Mic, Send, Square } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Mic, Send, Square, Trash2, LoaderCircle } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { DraftResult } from '../../shared/api'
 import { samplePhrases } from '../../demo/family'
 import { useGroup } from '../lib/context'
+import { AudioButton } from './AudioButton'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useRecorder } from './useRecorder'
 import './voice.css'
@@ -17,18 +18,31 @@ export function Composer() {
   const { state, api, t, run, busy } = useGroup()
   const recorder = useRecorder()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [preparing, setPreparing] = useState(false)
+  const preparingRef = useRef(false)
   const [text, setText] = useState('')
   const pendingClip = useRef<Promise<string | undefined>>(Promise.resolve(undefined))
   const [clip, setClip] = useState<string | undefined>(undefined)
+  const recordingClip = clip ?? recorder.clip
+  const [preview, setPreview] = useState<{ clip: string; url: string }>()
+  useEffect(() => {
+    if (!recordingClip) { setPreview(undefined); return }
+    const bytes = Uint8Array.from(atob(recordingClip), (character) => character.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+    setPreview({ clip: recordingClip, url })
+    return () => URL.revokeObjectURL(url)
+  }, [recordingClip])
   const [draft, setDraft] = useState<DraftResult | undefined>(undefined)
 
+  const starting = recorder.status === 'starting'
   const recording = recorder.status === 'recording'
-  const wisprReady = state.integrations.some((integration) => integration.id === 'wispr' && integration.ready)
+  const transcriptionReady = state.integrations.some((integration) => (integration.id === 'sarvam' || integration.id === 'wispr') && integration.ready)
   const hasText = text.trim().length > 0
-  const canSend = !busy && (hasText || (wisprReady && (recording || clip !== undefined)))
+  const canSend = !starting && !busy && !preparing && (hasText || (transcriptionReady && (recording || recordingClip !== undefined)))
 
   function toggleMic() {
     if (recording) {
+      if (transcriptionReady && !hasText) { void send(); return }
       const pending = recorder.stop()
       pendingClip.current = pending
       void pending.then(setClip)
@@ -41,17 +55,26 @@ export function Composer() {
   }
 
   async function send() {
-    const audio = (await recorder.stop()) ?? (await pendingClip.current) ?? clip
-    if (!hasText && !(wisprReady && audio !== undefined)) return
-    const outcome: { result?: DraftResult } = {}
-    const ok = await run(async () => {
-      outcome.result = await api.draft({ text: text.trim(), language: state.me.language, audioBase64: audio })
-    })
-    if (ok && outcome.result) setDraft(outcome.result)
-    else setClip(audio)
+    if (preparingRef.current || busy) return
+    preparingRef.current = true
+    setPreparing(true)
+    try {
+      const audio = (await recorder.stop()) ?? (await pendingClip.current) ?? recordingClip
+      setClip(audio)
+      if (!hasText && !(transcriptionReady && audio !== undefined)) return
+      const outcome: { result?: DraftResult } = {}
+      const ok = await run(async () => {
+        outcome.result = await api.draft({ text: text.trim(), language: state.me.language, audioBase64: audio })
+      })
+      if (ok && outcome.result) setDraft(outcome.result)
+    } finally {
+      preparingRef.current = false
+      setPreparing(false)
+    }
   }
 
   function finish() {
+    recorder.cancel()
     setDraft(undefined)
     setText('')
     setClip(undefined)
@@ -70,6 +93,11 @@ export function Composer() {
         </p>
       )}
 
+      {recorder.error && <p className="voice-note" role="alert">{t(recorder.error)}</p>}
+      {transcriptionReady && !preparing && <p className="recording-help">{t('recordingHint')}</p>}
+      {!transcriptionReady && <p className="recording-help">{t('recordingHelp')}</p>}
+      {preparing && <p role="status" className="recording-help">{t(hasText ? 'preparingAudio' : 'transcribing')}</p>}
+      {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 /></button></div>}
       <textarea
         ref={textareaRef}
         className="voice-field voice-textarea"
@@ -98,11 +126,12 @@ export function Composer() {
       <button
         type="button"
         className={recording ? 'voice-mic voice-mic-on' : 'voice-mic'}
+        disabled={busy || preparing || starting}
         aria-pressed={recording}
         onClick={toggleMic}
       >
-        {recording ? <Square aria-hidden="true" size={28} /> : <Mic aria-hidden="true" size={28} />}
-        <span>{recording ? `${t('recording')} ${formatSeconds(recorder.seconds)}` : t('tapToSpeak')}</span>
+        {starting ? <LoaderCircle className="spin" aria-hidden="true" size={28} /> : recording ? <Square aria-hidden="true" size={28} /> : <Mic aria-hidden="true" size={28} />}
+        <span>{starting ? t('startingMicrophone') : recording ? `${t('recording')} ${formatSeconds(recorder.seconds)} · ${t('stop')}` : t('tapToSpeak')}</span>
       </button>
         <button type="button" className="voice-button voice-primary" disabled={!canSend} onClick={() => void send()}>
           <Send aria-hidden="true" size={22} />
