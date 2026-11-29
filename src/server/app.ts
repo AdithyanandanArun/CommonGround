@@ -11,6 +11,7 @@ import { HttpError, badRequest, forbidden } from './errors'
 import { createService, type ServiceOptions } from './service'
 import type { CallRow, MemberRow } from './store'
 import * as validate from './validate'
+import { localAuth } from './auth'
 
 export type AppOptions = Omit<ServiceOptions, 'onChange' | 'isOnline'> & {
   webDir?: string
@@ -120,6 +121,43 @@ export async function createApp(options: AppOptions) {
 
   const ok = { ok: true }
   const strict = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }
+
+  const auth = localAuth(options.db)
+  const credentials = (value: unknown) => {
+    const body = validate.asBody(value)
+    const email = validate.text(body, 'email', 254).toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest('Enter a valid email address')
+    const password = body.password
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) throw badRequest('Use a password between 8 and 128 characters')
+    return { body, email, password }
+  }
+  const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }
+  app.post('/api/auth/register', authLimit, async (request, reply) => {
+    const { body, email, password } = credentials(request.body)
+    const profile = request.headers.authorization ? me(request) : undefined
+    const account = await auth.register(validate.text(body, 'name', 40), email, password, profile?.profileId)
+    reply.header('cache-control', 'no-store')
+    return { account, token: auth.issue(account), sessions: service.accountGroups(account.id) }
+  })
+  app.post('/api/auth/login', authLimit, async (request, reply) => {
+    const { email, password } = credentials(request.body)
+    const account = await auth.login(email, password)
+    reply.header('cache-control', 'no-store')
+    return { account, token: auth.issue(account), sessions: service.accountGroups(account.id) }
+  })
+  app.get('/api/auth/me', async (request, reply) => {
+    const account = auth.resolve(tokenOf(request))
+    reply.header('cache-control', 'no-store')
+    return { account, sessions: service.accountGroups(account.id) }
+  })
+  app.post('/api/auth/logout', async (request) => { auth.logout(tokenOf(request)); return ok })
+  app.post('/api/account/groups', strict, async (request) => {
+    const account = auth.resolve(tokenOf(request))
+    const body = validate.asBody(request.body)
+    return service.accountGroup(account, body.inviteCode
+      ? { inviteCode: validate.text(body, 'inviteCode', 64) }
+      : { groupName: validate.text(body, 'groupName', 60) })
+  })
 
   app.get('/api/health', async () => ok)
 

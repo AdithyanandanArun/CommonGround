@@ -148,3 +148,6 @@ export type SettingsBody = Partial<Record<SettingKey, string>>
 export type SocketEvent = { type: 'state'; state: GroupState }
 
 export type SpeechAudio = { audios: string[] }
+
+export type LocalAccount = { id: string; name: string; email: string }
+export type AuthResult = { account: LocalAccount; token: string; sessions: Session[] }

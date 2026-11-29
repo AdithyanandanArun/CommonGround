@@ -1,18 +1,11 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Save } from 'lucide-react'
-import { type IntegrationId, type Language } from '../../shared/api'
+import { type Language } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
 import './panels.css'
 
 type ProfileDraft = { name: string; language: Language; phone: string; callOptIn: boolean }
-
-const INTEGRATION_LABELS: Record<IntegrationId, string> = {
-  sarvam: 'Voice input and playback',
-  wispr: 'Legacy dictation',
-  llm: 'AI assistant',
-  vobiz: 'Vobiz phone calls',
-}
 
 export function SettingsPanel() {
   const { state, t, api, run, busy } = useGroup()
@@ -123,17 +116,6 @@ export function SettingsPanel() {
         )}
       </form>
 
-      <h3>{t('integrations')}</h3>
-      <ul className="panel-list">
-        {state.integrations.filter((integration) => integration.id !== 'wispr').map((integration) => (
-          <li key={integration.id} className="panel-item">
-            <p className="panel-item-name">{INTEGRATION_LABELS[integration.id]}</p>
-            <p className="panel-status">{integration.ready ? t('ready') : t('keyNotSet')}</p>
-
-          </li>
-        ))}
-      </ul>
-      <p className="panel-note">{t('managedServices')}</p>
     </section>
   )
 }

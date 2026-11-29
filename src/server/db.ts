@@ -3,6 +3,12 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const schema = `
+create table if not exists accounts (
+  id text primary key, name text not null, email text not null unique, password_hash text not null
+);
+create table if not exists account_sessions (
+  token_hash text primary key, account_id text not null references accounts(id), expires_at integer not null
+);
 create table if not exists groups (
   id text primary key, name text not null, invite_code text not null unique,
   is_demo integer not null default 0, created_at text not null

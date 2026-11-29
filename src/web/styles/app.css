@@ -643,3 +643,44 @@ body, button, input, select, textarea { font-family: var(--font); }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .sidebar-empty { margin: 8px 12px; color: var(--muted); font-size: 14px; }
+
+/* Group navigation stays with the selected group on every screen size. */
+.group-tabs { display: flex; flex-shrink: 0; gap: 4px; padding: 0 18px; border-bottom: 1px solid var(--line); background: #080f17; overflow-x: auto; }
+.group-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); white-space: nowrap; font-size: 13px; }
+.group-tabs button:hover, .group-tabs button.active { color: #7fc4ff; background: #102030; }
+.group-tabs button.active { border-bottom-color: #249bff; }
+.group-tabs .invite-tab { margin-left: auto; }
+.profile-menu { flex-shrink: 0; margin: 24px 0 18px; border: 1px solid var(--line); border-radius: 18px; background: #0e1822; }
+.profile-menu summary { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; list-style: none; }
+.profile-menu summary::-webkit-details-marker { display: none; }
+.profile-copy { display: grid; gap: 5px; flex: 1; min-width: 0; }
+.profile-copy strong { overflow-wrap: anywhere; }
+.profile-copy small, .profile-options p, .profile-options small { color: var(--muted); font-size: 12px; }
+.profile-options { border-top: 1px solid var(--line); padding: 8px; max-height: 280px; overflow-y: auto; }
+.profile-options p { margin: 6px; }
+.profile-options button { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 8px; padding: 10px; background: transparent; color: var(--ink); }
+.profile-options button:hover, .profile-options button[aria-current] { background: #10283d; }
+.profile-options small { flex-basis: 100%; }
+.invite-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 30px; background: #0d1721; color: #eaf2fa; border: 1px solid #294253; border-radius: 22px; box-shadow: 0 24px 80px #0009; }
+.invite-dialog::backdrop { background: #0009; backdrop-filter: blur(5px); }
+.invite-dialog h2 { padding-right: 25px; font-size: 24px; }
+.invite-dialog p { color: #a5b9c9; line-height: 1.6; }
+.invite-dialog label { display: grid; gap: 8px; margin-top: 20px; }
+.invite-close { position: absolute; top: 12px; right: 12px; }
+.invite-copy { display: flex; align-items: center; gap: 8px; }
+.invite-copy input { min-width: 0; width: 100%; padding: 12px; border: 1px solid #294253; border-radius: 10px; background: #060d14; color: #eaf2fa; }
+@media (max-width: 760px) {
+  .group-tabs { padding: 0 6px; gap: 0; }
+  .group-tabs button { padding: 8px; font-size: 11px; gap: 4px; min-height: 44px; }
+  .group-tabs button svg { width: 16px; }
+  .invite-dialog { padding: 22px; }
+}
+
+.profile-menu { position: relative; }
+.profile-options { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 15; border: 1px solid var(--line); border-radius: 14px; background: #0e1822; box-shadow: 0 16px 40px #0008; }
+.profile-options button { font-size: 13px; }
+@media (max-width: 480px) {
+  .group-tabs button { padding-inline: 6px; gap: 3px; }
+  .group-tabs .invite-tab span { display: none; }
+  .group-tabs .invite-tab { min-width: 32px; }
+}

@@ -1,4 +1,5 @@
 import type {
+  AuthResult,
   AddMemberBody,
   Language,
   SpeechAudio,
@@ -39,6 +40,10 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
 }
 
 export const publicApi = {
+  authenticate: (register: boolean, body: { name: string; email: string; password: string }, profileToken?: string) => request<AuthResult>('POST', `/auth/${register ? 'register' : 'login'}`, body, profileToken),
+  accountMe: (token: string) => request<Omit<AuthResult, 'token'>>('GET', '/auth/me', undefined, token),
+  logout: (token: string) => request('POST', '/auth/logout', {}, token),
+  accountGroup: (token: string, body: { groupName?: string; inviteCode?: string }) => request<Session>('POST', '/account/groups', body, token),
   createGroup: (body: CreateGroupBody) => request<Session>('POST', '/groups', body),
   join: (body: JoinBody) => request<Session>('POST', '/join', body),
   invite: (code: string) =>

@@ -697,6 +697,24 @@ export function createService(options: ServiceOptions) {
       return pending
     },
 
+    accountGroups(profileId: string) {
+      return store.memberships(profileId).map(sessionFor)
+    },
+
+    accountGroup(account: { id: string; name: string }, input: { groupName?: string; inviteCode?: string }): Session {
+      const existing = input.inviteCode && store.groupByInvite(input.inviteCode)
+      if (input.inviteCode && !existing) throw notFound('Invite not found')
+      const membership = existing && store.memberships(account.id).find((member) => member.groupId === existing.id)
+      if (membership) return sessionFor(membership)
+      if (existing && store.members(existing.id).length >= MAX_MEMBERS) throw conflict('This group is full')
+      const result = transaction(db, () => {
+        const group = existing || store.createGroup(input.groupName!, false, stamp())
+        return sessionFor(store.createMember({ profileId: account.id, groupId: group.id, name: account.name, language: 'en', callOpptIn: false, isAdmin: !existing }, stamp()))
+      })
+      changed(result.groupId)
+      return result
+    },
+
     profiles(member: MemberRow) {
       const unique = new Map(store.contacts(member.profileId).map((contact) => [contact.profileId, contact]))
       return [...unique.values()].map((contact) => ({ id: contact.profileId, name: contact.name, language: contact.language }))

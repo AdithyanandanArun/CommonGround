@@ -1,15 +1,15 @@
-import { UserRound } from 'lucide-react'
+import { ChevronDown, LogIn, LogOut } from 'lucide-react'
 import type { Session } from '../../shared/api'
-import { translator } from '../i18n'
 import { useGroup } from '../lib/context'
 
-export function PersonaSwitcher({ sessions, onSelect }: { sessions: Session[]; onSelect: (session: Session) => void }) {
-  const { session } = useGroup()
-  const t = translator(session.language)
-  const sameGroup = sessions.filter((item) => item.groupId === session.groupId)
-  if (sameGroup.length < 2) return null
-  return <label className="persona-switcher"><UserRound aria-hidden="true" /><span>{t('viewingAs')}</span><select value={session.token} onChange={(event) => {
-    const selected = sameGroup.find((item) => item.token === event.target.value)
-    if (selected) onSelect(selected)
-  }}>{sameGroup.map((item) => <option key={item.token} value={item.token}>{item.name}</option>)}</select></label>
+export function PersonaSwitcher({ sessions, onSelect, onLogin, onLogout }: { sessions: Session[]; onSelect: (session: Session) => void; onLogin: () => void; onLogout: () => void }) {
+  const { state, session } = useGroup()
+  const profiles = [...new Map(sessions.map((item) => [item.profileId ?? item.memberId, item])).values()]
+  return <details className="profile-menu">
+    <summary><span className="avatar avatar-navy">{state.me.name.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</span><span className="profile-copy"><strong>{state.me.name}</strong><small>English</small></span><ChevronDown size={18} /></summary>
+    <div className="profile-options"><p>Switch profile · local testing</p>{profiles.map((profile) => {
+      const target = sessions.find((item) => item.groupId === session.groupId && (item.profileId ?? item.memberId) === (profile.profileId ?? profile.memberId)) ?? profile
+      return <button key={profile.profileId ?? profile.memberId} aria-current={target.token === session.token ? 'true' : undefined} onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); onSelect(target) }}>{target.name}<small>{target.groupName}</small></button>
+    })}<button onClick={onLogin}><LogIn size={16} />Log in / create account</button><button onClick={onLogout}><LogOut size={16} />Log out / add another tester</button></div>
+  </details>
 }

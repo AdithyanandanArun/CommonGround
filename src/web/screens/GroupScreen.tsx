@@ -17,13 +17,15 @@ import { ListenLatest } from '../components/ListenLatest'
 import { isPlanConfirmed } from '../lib/planNarrative'
 import { localizedDecision } from '../lib/text'
 import { MessageList } from '../components/MessageList'
+import { InviteDialog } from '../components/InviteDialog'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
 
 type Tab = 'conversation' | 'decisions' | 'phone' | 'members' | 'settings'
-type Props = { session: Session; sessions: Session[]; onSelectSession: (session: Session) => void; onLeave: () => void; onSessionsChange: (sessions: Session[], token?: string | null) => void }
+type Props = { session: Session; sessions: Session[]; onSelectSession: (session: Session) => void; onLeave: () => void; onLogin: () => void; onLogout: () => void; onSessionsChange: (sessions: Session[], token?: string | null) => void }
 
-export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSessionsChange }: Props) {
+export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLogin, onLogout, onSessionsChange }: Props) {
   const group = useGroupState(session)
+  const [showInvite, setShowInvite] = useState(() => sessionStorage.getItem('common-ground.invite-after-create') === session.groupId)
   const [tab, setTab] = useState<Tab>('conversation')
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -153,7 +155,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSes
   if (group.loading || !group.state || !context) return <main className="loading-screen"><p>{group.error || translator(session.language)('loading')}</p></main>
 
 
-  if (homeMode) return <Home identity={{ ...session, name: group.state.me.name }} sessions={sessions} initialMode={homeMode} onBack={() => setHomeMode(null)} onSessionsChange={(next, token) => { onSessionsChange(next, token); setHomeMode(null) }} />
+  if (homeMode) return <Home onLogout={onLogout} identity={{ ...session, name: group.state.me.name }} sessions={sessions} initialMode={homeMode} onBack={() => setHomeMode(null)} onSessionsChange={(next, token) => { onSessionsChange(next, token); setHomeMode(null) }} />
 
   const { state, t } = context
   const unread = state.notifications.filter((item) => item.memberId === state.me.id && !item.read).length
@@ -162,7 +164,6 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSes
     { id: 'decisions', label: t('decisions'), icon: Vote },
     { id: 'phone', label: t('phone'), icon: Phone },
     { id: 'members', label: t('members'), icon: Users },
-    { id: 'settings', label: t('settings'), icon: Settings },
   ]
   const leave = () => {
     for (const item of sessions) if (item.groupId === session.groupId) removeSession(item.token)
@@ -183,24 +184,26 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSes
 
   return <GroupContext.Provider value={context}>
     <div className="app-shell">
+      {showInvite && <InviteDialog name={state.group.name} code={state.group.inviteCode} onClose={() => { setShowInvite(false); sessionStorage.removeItem('common-ground.invite-after-create') }} />}
       <div className="orb orb-one" /><div className="orb orb-two" />
       <div className={`messenger ${detailsOpen ? 'show-details' : 'hide-details'}`}>
         <aside ref={sidebarRef} className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`} aria-label={t('conversation')} inert={compactScreen && !sidebarOpen || activeDrawer === 'details'}>
           <div className="brand-row"><div className="brand-mark"><span /><span /><span /></div><span className="brand-name">common ground</span><button className="icon-button mobile-only" aria-label={t('back')} onClick={() => setSidebarOpen(false)}><X /></button></div>
-          <div className="profile-row"><span className="avatar avatar-navy">{initials(state.me.name)}</span><div><strong>{state.me.name}</strong><span>{languageNames[state.me.language]}</span></div><PersonaSwitcher sessions={sessions} onSelect={onSelectSession} /></div>
+          <PersonaSwitcher sessions={sessions} onSelect={onSelectSession} onLogin={onLogin} onLogout={onLogout} />
           <label className="search-box"><Search size={18} /><input aria-label={t('searchConversations')} placeholder={t('searchConversations')} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           <div className="section-title"><span>{t('conversation')}</span><button onClick={() => setHomeMode('create')} aria-label={t('createGroup')}><Plus /></button></div>
           <div className="chat-list">{visibleGroups.map((item) => <button key={item.groupId} className={`chat-item ${item.groupId === session.groupId ? 'active' : ''}`} onClick={() => { if (item.groupId !== session.groupId) onSelectSession(item); openTab('conversation') }}><span className="avatar avatar-blue">{initials(item.groupName)}</span><span className="chat-copy"><span className="chat-top"><strong>{item.groupName}</strong></span><span className="chat-bottom"><span>{item.groupId === session.groupId ? `${activeDecisions.length} ${t('decisions')}` : item.name}</span>{item.groupId === session.groupId && attention.length > 0 && <b>{attention.length}</b>}</span></span></button>)}{visibleGroups.length === 0 && <p className="sidebar-empty">{t('noMatchingGroups')}</p>}</div>
-          <nav className="sidebar-nav" aria-label={t('settings')}>{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { openTab(id); if (id === 'decisions') setDetailsOpen(true) }}><Icon />{label}</button>)}</nav>
-          <div className="sidebar-bottom"><button onClick={() => { setNotificationsOpen(true); setSidebarOpen(false) }}><Bell />{t('notifications')}{unread > 0 && <b className="notification-count">{unread}</b>}</button><button onClick={() => setHomeMode('join')}><Plus />{t('joinGroup')}</button></div>
+
+          <div className="sidebar-bottom"><button onClick={() => openTab('settings')}><Settings />{t('settings')}</button><button onClick={() => { setNotificationsOpen(true); setSidebarOpen(false) }}><Bell />{t('notifications')}{unread > 0 && <b className="notification-count">{unread}</b>}</button><button onClick={() => setHomeMode('join')}><Plus />{t('joinGroup')}</button></div>
         </aside>
         {sidebarOpen && <button className="sidebar-scrim" tabIndex={-1} onClick={() => setSidebarOpen(false)} aria-label={t('back')} />}
         <main className="chat-panel" inert={Boolean(activeDrawer)}>
           <header className="chat-header"><button className="icon-button mobile-only" aria-label={t('conversation')} onClick={() => setSidebarOpen(true)}><Menu /></button><span className="avatar avatar-blue">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} onClick={() => setNotificationsOpen((open) => !open)}><Bell />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button className="icon-button" title={t('phone')} aria-label={t('phone')} onClick={() => openTab('phone')}><Phone /></button><button className="icon-button" title={t('decisions')} aria-label={t('decisions')} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><Info /></button></div></header>
+          <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => { openTab(id); if (id === 'decisions') setDetailsOpen(true) }}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label="Invite members" title="Invite members" onClick={() => setShowInvite(true)}><Plus size={18} /><span>Invite</span></button></nav>
           {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
           {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
           {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <><ListenLatest /><MessageList /><Composer /></>}
-          <nav className="design-mobile-tabs" aria-label={t('conversation')}>{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { openTab(id); if (id === 'decisions') setDetailsOpen(true) }}><Icon /><span>{label}</span></button>)}</nav>
+
         </main>
         {detailsOpen && <button className="details-scrim" tabIndex={-1} aria-label={t('back')} onClick={() => setDetailsOpen(false)} />}
         <aside ref={detailsRef} className={`details-panel ${detailsOpen ? 'details-open' : ''}`} aria-label={t('decisions')} inert={!detailsOpen}>

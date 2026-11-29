@@ -2,17 +2,19 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, LogIn, Users, Volume2 } from 'lucide-react'
 import type { Session } from '../../shared/api'
 import { createApi, publicApi } from '../lib/api'
+import { readAccount } from '../lib/auth'
 import { translator } from '../i18n'
 import { storeSession, saveSessions } from '../lib/sessions'
 
-type Props = { identity?: Session; sessions: Session[]; onSessionsChange: (sessions: Session[], token?: string | null) => void; onBack?: () => void; initialMode?: 'create' | 'join' }
+type Props = { identity?: Session; sessions: Session[]; onSessionsChange: (sessions: Session[], token?: string | null) => void; onBack?: () => void; onLogout?: () => void; initialMode?: 'create' | 'join' }
 type FormMode = 'create' | 'join' | null
 
-export function Home({ sessions, onSessionsChange, onBack, initialMode, identity }: Props) {
+export function Home({ sessions, onSessionsChange, onBack, initialMode, identity, onLogout }: Props) {
   const inviteFromUrl = new URLSearchParams(location.search).get('invite') ?? ''
   const [mode, setMode] = useState<FormMode>(initialMode ?? (inviteFromUrl ? 'join' : null))
   const language = 'en' as const
-  const [name, setName] = useState(identity?.name ?? '')
+  const account = readAccount()
+  const [name, setName] = useState(identity?.name ?? account?.account.name ?? '')
   const [groupName, setGroupName] = useState('')
   const [inviteCode, setInviteCode] = useState(inviteFromUrl)
   const normalizedInviteCode = (() => {
@@ -64,9 +66,12 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
     setError('')
     try {
       const contact = { name: name.trim(), language, ...(phone.trim() ? { phone: phone.trim(), callOptIn } : {}) }
-      const session = identity
+      const session = account && (!identity || identity.profileId === account.account.id)
+        ? await publicApi.accountGroup(account.token, mode === 'create' ? { groupName: groupName.trim() } : { inviteCode: normalizedInviteCode })
+        : identity
         ? mode === 'create' ? await createApi(identity.token).createGroup(groupName.trim()) : await createApi(identity.token).joinWithProfile(normalizedInviteCode)
         : mode === 'create' ? await publicApi.createGroup({ ...contact, groupName: groupName.trim() }) : await publicApi.join({ ...contact, inviteCode: normalizedInviteCode })
+      if (mode === 'create') sessionStorage.setItem('common-ground.invite-after-create', session.groupId)
       openSession(session)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -79,6 +84,7 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
     <section className="home-card" aria-labelledby="home-title">
       {onBack && !mode && <button className="text-button" onClick={onBack}><ArrowLeft />{t('back')}</button>}
       <div className="brand-mark"><Users aria-hidden="true" /><span>Common Ground</span></div>
+      {account && onLogout && <button className="text-button" onClick={onLogout}>Log out ({account.account.name})</button>}
       <h1 id="home-title">{t('appName')}</h1>
       <p className="home-tagline">{t('tagline')}</p>
       {!mode ? <div className="home-actions">
@@ -92,7 +98,7 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
           <label>{t('joinCodeOrLink')}<input required maxLength={1024} value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} autoComplete="off" /></label>
           {inviteGroupName && <p className="invite-preview">{inviteGroupName}</p>}
         </>}
-        {identity ? <p className="identity-note">{t('continuingAs')} <strong>{identity.name}</strong></p> : <>
+        {identity || account ? <p className="identity-note">{t('continuingAs')} <strong>{identity?.name ?? account?.account.name}</strong></p> : <>
           <label>{t('yourName')}<input required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
           <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
           {phone.trim() && <label className="check-row"><input type="checkbox" checked={callOptIn} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>}

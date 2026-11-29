@@ -492,3 +492,49 @@ describe('profile continuity through the group forms', () => {
     expect((await send('POST', '/groups', { groupName: 'Invalid', name: 'Guest', language: 'en' }, 'invalid-token')).status).toBe(401)
   })
 })
+
+describe('local accounts', () => {
+  const credentials = { name: 'Local tester', email: 'tester@example.com', password: 'testing-password' }
+  it('registers, restores memberships after login and revokes logged-out account sessions', async () => {
+    const registered = await send('POST', '/auth/register', credentials)
+    expect(registered.status).toBe(200)
+    const account = registered.data
+    const created = await send('POST', '/account/groups', { groupName: 'Account group' }, account.token)
+    expect(created.status).toBe(200)
+    expect(created.data.profileId).toBe(account.account.id)
+    const loggedIn = await send('POST', '/auth/login', { ...credentials, email: 'TESTER@example.com' })
+    expect(loggedIn.data.sessions).toHaveLength(1)
+    expect(loggedIn.data.sessions[0].groupId).toBe(created.data.groupId)
+    expect((await send('GET', '/auth/me', undefined, loggedIn.data.token)).data.account.email).toBe(credentials.email)
+    await send('POST', '/auth/logout', {}, loggedIn.data.token)
+    expect((await send('GET', '/auth/me', undefined, loggedIn.data.token)).status).toBe(401)
+    const row = db.prepare('select password_hash from accounts').get()!
+    expect(row.password_hash).not.toContain(credentials.password)
+  })
+  it('rejects invalid credentials, duplicate accounts and unauthenticated group creation', async () => {
+    expect((await send('POST', '/auth/register', { ...credentials, password: 'short' })).status).toBe(400)
+    await send('POST', '/auth/register', credentials)
+    expect((await send('POST', '/auth/register', credentials)).status).toBe(409)
+    expect((await send('POST', '/auth/login', { ...credentials, password: 'wrong-password' })).status).toBe(401)
+    expect((await send('POST', '/account/groups', { groupName: 'No access' })).status).toBe(401)
+  })
+  it('joins with stable identity, deduplicates membership and isolates account groups', async () => {
+    const first = (await send('POST', '/auth/register', credentials)).data
+    const group = (await send('POST', '/account/groups', { groupName: 'Shared' }, first.token)).data as Session
+    const inviteCode = (await stateOf(group)).group.inviteCode
+    const second = (await send('POST', '/auth/register', { ...credentials, name: 'Second', email: 'second@example.com' })).data
+    expect((await send('GET', '/auth/me', undefined, second.token)).data.sessions).toHaveLength(0)
+    const joined = await send('POST', '/account/groups', { inviteCode }, second.token)
+    const again = await send('POST', '/account/groups', { inviteCode }, second.token)
+    expect(joined.data.memberId).toBe(again.data.memberId)
+    expect(joined.data.profileId).toBe(second.account.id)
+    expect((await stateOf(group)).members).toHaveLength(2)
+  })
+  it('links an existing browser profile only with its valid group token', async () => {
+    const { son } = await demo()
+    const result = await send('POST', '/auth/register', credentials, son.token)
+    expect(result.data.account.id).toBe(son.profileId)
+    expect(result.data.sessions.some((item: Session) => item.groupId === son.groupId)).toBe(true)
+    expect((await send('POST', '/auth/register', { ...credentials, email: 'other@example.com' }, 'invalid')).status).toBe(401)
+  })
+})
