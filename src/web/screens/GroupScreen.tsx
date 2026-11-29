@@ -169,7 +169,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave }: Pro
           >
             <ListenLatest />
             <MessageList />
-            <Composer onOpenSettings={() => setPanel('settings')} />
+            <Composer />
           </section>
           <section
             className={view === 'decisions' ? 'pane decisions is-active' : 'pane decisions'}

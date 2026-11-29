@@ -12,6 +12,10 @@ export type Speech = {
 const clips = new Map<string, Promise<string>>()
 let stopCurrent: (() => void) | undefined
 
+export function stopSpeech(): void {
+  stopCurrent?.()
+}
+
 function remember(key: string, load: () => Promise<Blob>): Promise<string> {
   const known = clips.get(key)
   if (known) return known

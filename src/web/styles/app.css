@@ -120,7 +120,6 @@ label:has(.sr-only:focus-visible) { outline: 3px solid #b66c00; outline-offset: 
 .composer-bar textarea { flex: 1; min-width: 0; min-height: 64px; max-height: 180px; padding: 18px; border: 2px solid var(--line); border-radius: 20px; background: #fff; resize: none; field-sizing: content; }
 .composer-language { width: 120px; min-height: 64px; padding: 0 10px; border: 2px solid var(--line); border-radius: 20px; background: var(--paper); }
 .mic-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 64px; min-height: 64px; padding: 8px 24px; border: 0; border-radius: 32px; background: var(--brand); color: #fff; font-weight: 800; }
-.mic-button.is-off { background: #6d7a74; }
 .mic-button svg { width: 26px; height: 26px; }
 .composer-working { display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 64px; font-weight: 700; }
 .recording { display: flex; align-items: center; gap: 12px; }
@@ -170,6 +169,15 @@ label:has(.sr-only:focus-visible) { outline: 3px solid #b66c00; outline-offset: 
 .drawer { width: min(480px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; }
 .drawer-inner { display: grid; align-content: start; gap: 18px; min-height: 100%; padding: 18px 22px 32px; }
 .drawer-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -18px -22px 0; padding: 14px 22px; background: var(--paper); }
+.flow-head { display: flex; align-items: center; gap: 18px; }
+.flow-head > div { display: grid; gap: 6px; }
+.flow-mic { display: grid; place-items: center; flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--brand); color: #fff; }
+.flow-mic svg { width: 32px; height: 32px; }
+.flow-keys { display: flex; flex-wrap: wrap; gap: 8px; }
+kbd { padding: 4px 12px; border: 2px solid var(--line); border-bottom-width: 4px; border-radius: 10px; background: var(--surface); font: inherit; font-weight: 750; }
+.flow-field { min-height: 130px; font-size: 1.2rem; border-color: var(--brand); resize: vertical; }
+.flow-options { display: grid; gap: 8px; }
+.flow-meter { max-width: 120px; }
 .service-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .service-state { display: inline-flex; align-items: center; gap: 6px; color: var(--amber); font-size: 0.9rem; font-weight: 750; }
 .service-state.is-ready { color: var(--brand-dark); }

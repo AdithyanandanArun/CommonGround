@@ -4,24 +4,27 @@ import { LANGUAGES, type DraftResult, type Language } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
 import { ConfirmSheet } from './ConfirmSheet'
+import { FlowSheet } from './FlowSheet'
 import { useRecorder } from './useRecorder'
+import { stopSpeech } from './useSpeech'
 
 function clock(total: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function Composer() {
   const { state, api, t, run, busy } = useGroup()
   const [text, setText] = useState('')
   const [language, setLanguage] = useState<Language>(state.me.language)
   const [clip, setClip] = useState<string>()
   const [working, setWorking] = useState(false)
   const [draft, setDraft] = useState<DraftResult>()
-  const [notice, setNotice] = useState(false)
+  const [attached, setAttached] = useState<string>()
+  const [flowOpen, setFlowOpen] = useState(false)
   const finishRef = useRef<() => void>(() => undefined)
   const recorder = useRecorder(() => finishRef.current())
 
-  const voiceReady = state.integrations.some((item) => item.id === 'wispr' && item.ready)
+  const apiReady = state.integrations.some((item) => item.id === 'wispr' && item.ready)
   const recording = recorder.status === 'recording'
 
   async function submit(audio: string | undefined, typed: string) {
@@ -33,7 +36,11 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
     setWorking(false)
     if (ok && result) {
       setClip(undefined)
+      setAttached(undefined)
       setDraft(result)
+    } else if (typed) {
+      setText(typed)
+      setAttached(audio)
     } else {
       setClip(audio)
     }
@@ -49,11 +56,11 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
   finishRef.current = () => void finishRecording()
 
   function startRecording() {
-    if (!voiceReady) {
-      setNotice(true)
+    if (!apiReady) {
+      setFlowOpen(true)
       return
     }
-    setNotice(false)
+    stopSpeech()
     setClip(undefined)
     void recorder.start()
   }
@@ -61,7 +68,7 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
-    if (text.trim() && !busy && !working) void submit(undefined, text.trim())
+    if (text.trim() && !busy && !working) void submit(attached, text.trim())
   }
 
   function finish() {
@@ -71,16 +78,6 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   return (
     <section className="composer">
-      {notice && !voiceReady && (
-        <div className="composer-note" role="status">
-          <p>{t('voiceKeyNeeded')}</p>
-          {state.me.isAdmin && (
-            <button type="button" className="btn btn-quiet" onClick={onOpenSettings}>
-              {t('openSettings')}
-            </button>
-          )}
-        </div>
-      )}
       {recorder.status === 'unavailable' && (
         <p className="composer-note" role="status">
           {t('microphoneBlocked')}
@@ -90,7 +87,7 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
       {working ? (
         <div className="composer-working" role="status">
           <span className="spinner" aria-hidden="true" />
-          {text.trim() ? t('loading') : t('transcribing')}
+          {text.trim() ? t('loading') : t(apiReady ? 'transcribing' : 'loading')}
         </div>
       ) : recording ? (
         <div className="recording">
@@ -152,7 +149,10 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
             placeholder={t('dictateHint')}
             maxLength={2000}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value)
+              if (!event.target.value) setAttached(undefined)
+            }}
             onKeyDown={onKeyDown}
           />
           {text.trim() ? (
@@ -160,7 +160,7 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
               type="button"
               className="mic-button"
               disabled={busy}
-              onClick={() => void submit(undefined, text.trim())}
+              onClick={() => void submit(attached, text.trim())}
             >
               <Send aria-hidden="true" />
               <span>{t('send')}</span>
@@ -168,7 +168,7 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
           ) : (
             <button
               type="button"
-              className={voiceReady ? 'mic-button' : 'mic-button is-off'}
+              className="mic-button"
               onClick={startRecording}
             >
               <Mic aria-hidden="true" />
@@ -178,6 +178,17 @@ export function Composer({ onOpenSettings }: { onOpenSettings: () => void }) {
         </div>
       )}
 
+      {flowOpen && (
+        <FlowSheet
+          language={language}
+          onLanguage={setLanguage}
+          onCancel={() => setFlowOpen(false)}
+          onDone={(spoken, audio) => {
+            setFlowOpen(false)
+            void submit(audio, spoken)
+          }}
+        />
+      )}
       {draft && <ConfirmSheet draft={draft} onDone={finish} />}
     </section>
   )
