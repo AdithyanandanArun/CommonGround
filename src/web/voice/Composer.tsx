@@ -86,7 +86,7 @@ export function Composer() {
     .filter((value) => value.length > 0)
 
   return (
-    <section className="voice-composer">
+    <section className={`voice-composer ${recording ? 'is-recording' : ''} ${preparing ? 'is-preparing' : ''}`}>
       {recorder.status === 'unavailable' && (
         <p className="voice-note" role="status">
           {t('microphoneBlocked')}
@@ -131,6 +131,7 @@ export function Composer() {
         onClick={toggleMic}
       >
         {starting ? <LoaderCircle className="spin" aria-hidden="true" size={28} /> : recording ? <Square aria-hidden="true" size={28} /> : <Mic aria-hidden="true" size={28} />}
+        {recording && <span className="rec-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
         <span>{starting ? t('startingMicrophone') : recording ? `${t('recording')} ${formatSeconds(recorder.seconds)} · ${t('stop')}` : t('tapToSpeak')}</span>
       </button>
         <button type="button" className="voice-button voice-primary" disabled={!canSend} onClick={() => void send()}>
