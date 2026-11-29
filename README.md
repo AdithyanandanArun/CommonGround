@@ -49,6 +49,18 @@ The team configures one Sarvam key on the server. People using the app never ent
    and opens the editable confirmation sheet. No decision changes before confirmation.
 4. **Hear the current plan** and message Listen buttons use Sarvam audio when configured.
 
+### Voice console
+
+Open **Voice console** in the conversation. Tap the mic, say a command, then tap
+again to stop. Try “What is the plan?”, “What changed?”, or “What needs my attention?”
+The last command identifies the next decision waiting for your acknowledgement and
+reads back its text and version. Say “Confirm” in a separate turn to mark that version
+as heard, or say “Cancel”. Acknowledge is separate from voting.
+
+When microphone transcription is unavailable, use the command buttons or type the
+same phrases. Replies are shown as text and can be played when Sarvam or a matching
+device voice is available. Console commands and replies are English-first.
+
 For local development, `npm start` and `npm run dev` also read the ignored `.env` file.
 Do not prefix the key with `VITE_`, commit it, or paste it into group settings.
 Microphone access needs `localhost` or HTTPS.
