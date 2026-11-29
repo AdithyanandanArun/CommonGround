@@ -39,16 +39,20 @@ Open http://localhost:3000.
 
 | Step | Service |
 |---|---|
-| Recording in the app to text | Wispr API |
+| Speech to text | Wispr Flow app, or the Wispr API if you have a key |
 | Understanding and translating messages | OpenRouter |
 | Reading decisions aloud, in the app and on calls | Sarvam |
 
 The group admin adds keys in **Settings**. Without them the app still runs: members
-write messages, choose the message type themselves, and hear the device's own voices.
+dictate with Flow or write, choose the message type themselves, and hear the device's own voices.
 Messages that cannot be translated are labelled "Not translated".
 
-Microphone access needs `localhost` or HTTPS. Wispr's API is available only to
-organisations that Wispr has approved.
+Press **Tap to speak**, then dictate with the [Wispr Flow](https://wisprflow.ai) app.
+On Windows the default hands-free shortcut is Ctrl + Win + Space. The app records the
+original voice separately and continues when Flow adds the text. Choose the same
+language in Flow. A web page cannot start Flow by itself.
+
+Recording needs `localhost` or HTTPS.
 
 ## Current status
 
@@ -69,14 +73,17 @@ Updated 29 November 2026.
 
 ### Built but not tested with real services
 
-- Wispr transcription
+- Wispr API transcription
 - OpenRouter interpretation and translation
 - Sarvam speech
 - Vobiz calls, including Malayalam and Tamil calls spoken by Sarvam
 
 ### Known limits
 
-- Wispr's documentation does not list Malayalam, Hindi or Tamil language codes.
+- Flow must be installed on the device that is speaking. Its language article does
+  not list Malayalam.
+- Recording while Flow is listening may not work on every device, so it can be
+  turned off.
 - Outbound calling on the team's toll-free number is unverified.
 - Browsers may block autoplay, so there is always a Listen button.
 - There are no passwords. Keep invite links private and use fictional data.
@@ -88,7 +95,7 @@ Updated 29 November 2026.
 ### Before submission
 
 - [ ] Run `docker compose up --build` from a fresh clone on a team computer
-- [ ] Get a Wispr API key and test all four languages
+- [ ] Test Flow dictation and recording together in all four languages
 - [ ] Test OpenRouter and Sarvam with real keys
 - [ ] Test on real phones, including Malayalam and Tamil playback
 - [ ] Have native speakers check the Malayalam, Hindi and Tamil text
@@ -106,7 +113,7 @@ Updated 29 November 2026.
 
 | Service | Used for | Without it |
 |---|---|---|
-| Wispr | Voice messages to text | Writing messages |
+| Wispr API | Transcribing recordings directly | Wispr Flow app or writing |
 | OpenRouter | Translation and suggestions | Original language and manual choice |
 | Sarvam | Spoken decisions | Device voices |
 | Vobiz | Real phone calls | Simulated phone |
