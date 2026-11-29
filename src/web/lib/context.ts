@@ -10,6 +10,7 @@ export type GroupContextValue = {
   t: Translate
   run: (action: () => Promise<unknown>) => Promise<boolean>
   busy: boolean
+  error: string
 }
 
 export const GroupContext = createContext<GroupContextValue | null>(null)

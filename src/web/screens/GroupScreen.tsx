@@ -1,104 +1,224 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Bell, LogOut, MessagesSquare, Settings, Users, Vote, Phone } from 'lucide-react'
+import {
+  Bell,
+  ListChecks,
+  LogOut,
+  MessagesSquare,
+  Phone,
+  PhoneIncoming,
+  Settings,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../shared/api'
-import { Composer } from '../voice/Composer'
-import { NotificationsPanel } from '../panels/NotificationsPanel'
-import { PhonePanel } from '../panels/PhonePanel'
-import { MembersPanel } from '../panels/MembersPanel'
-import { SettingsPanel } from '../panels/SettingsPanel'
-import { languageNames, translator } from '../i18n'
-import { GroupContext } from '../lib/context'
-import { removeSession } from '../lib/sessions'
-import { useGroupState } from '../lib/useGroupState'
 import { DecisionList } from '../components/DecisionList'
+import { Drawer } from '../components/Drawer'
 import { ListenLatest } from '../components/ListenLatest'
 import { MessageList } from '../components/MessageList'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
+import { translator } from '../i18n'
+import type { StringKey } from '../i18n/en'
+import { GroupContext } from '../lib/context'
+import { removeSession } from '../lib/sessions'
+import { needsAnswer } from '../lib/text'
+import { useGroupState } from '../lib/useGroupState'
+import { MembersPanel } from '../panels/MembersPanel'
+import { NotificationsPanel } from '../panels/NotificationsPanel'
+import { PhonePanel } from '../panels/PhonePanel'
+import { SettingsPanel } from '../panels/SettingsPanel'
+import { Composer } from '../voice/Composer'
 
-type Tab = 'conversation' | 'decisions' | 'phone' | 'members' | 'settings'
-type Props = { session: Session; sessions: Session[]; onSelectSession: (session: Session) => void; onLeave: () => void }
+type Panel = 'phone' | 'members' | 'notifications' | 'settings'
+type Props = {
+  session: Session
+  sessions: Session[]
+  onSelectSession: (session: Session) => void
+  onLeave: () => void
+}
+
+const PANELS: { id: Panel; label: StringKey; icon: LucideIcon }[] = [
+  { id: 'phone', label: 'phone', icon: Phone },
+  { id: 'members', label: 'members', icon: Users },
+  { id: 'notifications', label: 'notifications', icon: Bell },
+  { id: 'settings', label: 'settings', icon: Settings },
+]
 
 export function GroupScreen({ session, sessions, onSelectSession, onLeave }: Props) {
   const group = useGroupState(session)
-  const [tab, setTab] = useState<Tab>('conversation')
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [view, setView] = useState<'chat' | 'decisions'>('chat')
+  const [panel, setPanel] = useState<Panel>()
   const [busy, setBusy] = useState(false)
+  const pending = useRef(0)
+
   const context = useMemo(() => {
     if (!group.state) return null
-    const t = translator(group.state.me.language)
     return {
-      state: group.state, session, api: group.api, t, busy,
+      state: group.state,
+      session,
+      api: group.api,
+      t: translator(group.state.me.language),
+      busy,
+      error: group.error,
       run: async (action: () => Promise<unknown>) => {
+        pending.current += 1
         setBusy(true)
+        group.setError('')
         try {
           await action()
-          group.setError('')
-          await group.refresh()
+          await group.refresh().catch(() => undefined)
           return true
         } catch (reason) {
           group.setError(reason instanceof Error ? reason.message : String(reason))
-          try { await group.refresh() } catch { return false }
+          await group.refresh().catch(() => undefined)
           return false
         } finally {
-          setBusy(false)
+          pending.current -= 1
+          if (pending.current === 0) setBusy(false)
         }
       },
     }
-  }, [group.state, group.api, group.refresh, group.setError, session, busy])
+  }, [group.state, group.error, group.api, group.refresh, group.setError, session, busy])
 
   useEffect(() => {
     if (group.invalid) onLeave()
   }, [group.invalid, onLeave])
 
-  if (group.invalid) {
-    return null
+  if (group.invalid) return null
+  if (!group.state || !context) {
+    return (
+      <main className="loading">
+        <span className="spinner" aria-hidden="true" />
+        <p>{group.error || translator(session.language)('loading')}</p>
+      </main>
+    )
   }
-  if (group.loading || !group.state || !context) return <main className="loading-screen"><p>{group.error || translator(session.language)('loading')}</p></main>
 
   const { state, t } = context
-  const unread = state.notifications.filter((item) => item.memberId === state.me.id && !item.read).length
-  const tabs: { id: Tab; label: string; icon: typeof MessagesSquare }[] = [
-    { id: 'conversation', label: t('conversation'), icon: MessagesSquare },
-    { id: 'decisions', label: t('decisions'), icon: Vote },
-    { id: 'phone', label: t('phone'), icon: Phone },
-    { id: 'members', label: t('members'), icon: Users },
-    { id: 'settings', label: t('settings'), icon: Settings },
-  ]
+  const unread = state.notifications.filter((item) => !item.read).length
+  const waiting = state.decisions.filter((item) => needsAnswer(item, state.me.id)).length
+  const ringing = state.calls.find(
+    (call) =>
+      call.provider === 'simulated' &&
+      call.status === 'ringing' &&
+      (state.group.isDemo || state.me.isAdmin || call.memberId === state.me.id),
+  )
+  const ringingName = state.members.find((member) => member.id === ringing?.memberId)?.name
+
   const leave = () => {
-    for (const item of sessions) if (item.groupId === session.groupId) removeSession(item.token)
+    for (const item of sessions) {
+      if (item.groupId === session.groupId) removeSession(item.token)
+    }
     onLeave()
   }
-  const panel = tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'settings' ? <><SettingsPanel /><button className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button></> : null
 
-  return <GroupContext.Provider value={context}>
-    <div className={`group-app ${group.reconnecting ? 'is-reconnecting' : ''}`}>
-      <header className="topbar">
-        <div className="group-identity"><span className="brand-dot" aria-hidden="true" /><div><strong>{state.group.name}</strong><span>{t('inviteCode')}: {state.group.inviteCode}</span></div></div>
-        <nav className="desktop-nav" aria-label={t('settings')}>
-          {tabs.filter((item) => item.id !== 'decisions').map(({ id, label, icon: Icon }) => <button key={id} className={`nav-button ${tab === id || (id === 'conversation' && tab === 'decisions') ? 'active' : ''}`} onClick={() => { setTab(id); setNotificationsOpen(false) }}><Icon aria-hidden="true" />{label}</button>)}
-        </nav>
-        <div className="topbar-tools">
-          <span className="language-chip">{languageNames[state.me.language]}</span>
+  return (
+    <GroupContext.Provider value={context}>
+      <div className="app">
+        <header className="topbar">
+          <button type="button" className="identity" onClick={() => setPanel('members')}>
+            <span className="group-mark" aria-hidden="true">
+              {[...state.group.name][0]}
+            </span>
+            <span className="identity-text">
+              <strong>{state.group.name}</strong>
+              <span>{state.members.map((member) => member.name).join(', ')}</span>
+            </span>
+          </button>
           <PersonaSwitcher sessions={sessions} onSelect={onSelectSession} />
-          <button className="icon-text-button notification-button" aria-label={`${t('notifications')} ${unread}`} onClick={() => setNotificationsOpen((open) => !open)}><Bell aria-hidden="true" /><span>{t('notifications')}</span>{unread > 0 && <b className="notification-count">{unread}</b>}</button>
-        </div>
-      </header>
-      {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
-      {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
-      <main className="group-layout">
-        {notificationsOpen ? <section className="single-panel"><NotificationsPanel /></section> : <>
-          <section className={`conversation-panel ${tab === 'conversation' ? 'pane-active' : ''}`} aria-label={t('conversation')}>
+          <nav className="tools" aria-label={t('settings')}>
+            {PANELS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={id === 'members' ? 'tool hide-small' : 'tool'}
+                aria-label={id === 'notifications' ? `${t(label)} ${unread}` : t(label)}
+                onClick={() => setPanel(id)}
+              >
+                <Icon aria-hidden="true" />
+                <span>{t(label)}</span>
+                {id === 'notifications' && unread > 0 && <b className="badge">{unread}</b>}
+              </button>
+            ))}
+          </nav>
+        </header>
+
+        {group.reconnecting && (
+          <p className="strip" role="status">
+            {t('reconnecting')}
+          </p>
+        )}
+        {group.error && (
+          <p className="alert" role="alert">
+            {group.error}
+          </p>
+        )}
+        {ringing && panel !== 'phone' && (
+          <button type="button" className="call-strip" onClick={() => setPanel('phone')}>
+            <PhoneIncoming aria-hidden="true" />
+            <span>
+              {t('incomingCall')}: {ringingName}
+            </span>
+            <strong>{t('answer')}</strong>
+          </button>
+        )}
+
+        <main className="workspace">
+          <section
+            className={view === 'chat' ? 'pane chat is-active' : 'pane chat'}
+            aria-label={t('conversation')}
+          >
             <ListenLatest />
             <MessageList />
-            <Composer />
+            <Composer onOpenSettings={() => setPanel('settings')} />
           </section>
-          <section className={`decisions-panel ${tab === 'decisions' ? 'pane-active' : ''}`} aria-label={t('decisions')}><DecisionList /></section>
-          <section className={`utility-panel ${tab === 'phone' || tab === 'members' || tab === 'settings' ? 'pane-active' : ''}`}>{panel}</section>
-        </>}
-      </main>
-      <nav className="mobile-tabs" aria-label={t('conversation')}>
-        {tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setNotificationsOpen(false) }}><Icon aria-hidden="true" /><span>{label}</span></button>)}
-      </nav>
-    </div>
-  </GroupContext.Provider>
+          <section
+            className={view === 'decisions' ? 'pane decisions is-active' : 'pane decisions'}
+            aria-label={t('decisions')}
+          >
+            <DecisionList />
+          </section>
+        </main>
+
+        <nav className="tabs" aria-label={t('conversation')}>
+          <button
+            type="button"
+            aria-current={view === 'chat' ? 'page' : undefined}
+            onClick={() => setView('chat')}
+          >
+            <MessagesSquare aria-hidden="true" />
+            <span>{t('conversation')}</span>
+          </button>
+          <button
+            type="button"
+            aria-current={view === 'decisions' ? 'page' : undefined}
+            onClick={() => setView('decisions')}
+          >
+            <ListChecks aria-hidden="true" />
+            <span>{t('decisions')}</span>
+            {waiting > 0 && <b className="badge">{waiting}</b>}
+          </button>
+        </nav>
+
+        {panel && (
+          <Drawer
+            title={t(panel === 'phone' ? 'simulatedPhone' : panel)}
+            onClose={() => setPanel(undefined)}
+          >
+            {panel === 'phone' && <PhonePanel />}
+            {panel === 'members' && <MembersPanel />}
+            {panel === 'notifications' && <NotificationsPanel />}
+            {panel === 'settings' && (
+              <>
+                <SettingsPanel />
+                <button type="button" className="btn btn-danger btn-wide" onClick={leave}>
+                  <LogOut aria-hidden="true" />
+                  <span>{t('leave')}</span>
+                </button>
+              </>
+            )}
+          </Drawer>
+        )}
+      </div>
+    </GroupContext.Provider>
+  )
 }

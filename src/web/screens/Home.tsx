@@ -1,49 +1,63 @@
+import { ArrowLeft, Ear, Handshake, Mic, Plus, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Users, Volume2 } from 'lucide-react'
-import type { Language, Session } from '../../shared/api'
+import { LANGUAGES, type Language, type Session } from '../../shared/api'
+import { languageNames, translator } from '../i18n'
 import { publicApi } from '../lib/api'
-import { translator } from '../i18n'
-import { storeSession, saveSessions } from '../lib/sessions'
+import { saveSessions, storeSession } from '../lib/sessions'
 
-type Props = { sessions: Session[]; onSessionsChange: (sessions: Session[], token?: string | null) => void }
-type FormMode = 'create' | 'join' | null
+type Props = {
+  sessions: Session[]
+  onSessionsChange: (sessions: Session[], token?: string | null) => void
+}
+
+const languageKey = 'common-ground.language'
+
+function initialLanguage(): Language {
+  const saved = localStorage.getItem(languageKey) ?? navigator.language.slice(0, 2)
+  return LANGUAGES.find((language) => language === saved) ?? 'en'
+}
 
 export function Home({ sessions, onSessionsChange }: Props) {
-  const inviteFromUrl = new URLSearchParams(location.search).get('invite') ?? ''
-  const [mode, setMode] = useState<FormMode>(inviteFromUrl ? 'join' : null)
-  const [language, setLanguage] = useState<Language>('en')
+  const invited = new URLSearchParams(location.search).get('invite') ?? ''
+  const [mode, setMode] = useState<'create' | 'join' | null>(invited ? 'join' : null)
+  const [language, setLanguage] = useState<Language>(initialLanguage)
   const [name, setName] = useState('')
   const [groupName, setGroupName] = useState('')
-  const [inviteCode, setInviteCode] = useState(inviteFromUrl)
+  const [inviteCode, setInviteCode] = useState(invited)
   const [phone, setPhone] = useState('')
   const [callOptIn, setCallOptIn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [inviteGroupName, setInviteGroupName] = useState('')
+  const [inviteGroup, setInviteGroup] = useState('')
   const t = translator(language)
 
   useEffect(() => {
-    if (!inviteCode.trim()) return
+    document.documentElement.lang = language
+    localStorage.setItem(languageKey, language)
+  }, [language])
+
+  useEffect(() => {
+    setInviteGroup('')
+    const code = inviteCode.trim()
+    if (code.length < 8) return
     let current = true
-    publicApi.invite(inviteCode.trim()).then((data) => { if (current) setInviteGroupName(data.groupName) }).catch((reason: unknown) => {
-      if (current) setError(reason instanceof Error ? reason.message : String(reason))
-    })
-    return () => { current = false }
+    const timer = setTimeout(() => {
+      publicApi
+        .invite(code)
+        .then((result) => current && setInviteGroup(result.groupName))
+        .catch(() => undefined)
+    }, 300)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
   }, [inviteCode])
 
-  const openSession = (session: Session) => {
-    const next = storeSession(session)
-    onSessionsChange(next, session.token)
-  }
-
-  const tryDemo = async () => {
+  async function attempt(action: () => Promise<void>) {
     setBusy(true)
     setError('')
     try {
-      const { sessions: demoSessions } = await publicApi.demo()
-      const all = [...sessions.filter((item) => !demoSessions.some((demo) => demo.token === item.token)), ...demoSessions]
-      saveSessions(all, demoSessions[0]?.token ?? null)
-      onSessionsChange(all, demoSessions[0]?.token ?? null)
+      await action()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -51,46 +65,180 @@ export function Home({ sessions, onSessionsChange }: Props) {
     }
   }
 
-  const submit = async (event: FormEvent) => {
+  const explore = () =>
+    attempt(async () => {
+      const { sessions: sample } = await publicApi.demo()
+      const all = [...sessions, ...sample]
+      const token = sample[0]?.token ?? null
+      saveSessions(all, token)
+      onSessionsChange(all, token)
+    })
+
+  const submit = (event: FormEvent) => {
     event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const contact = { name: name.trim(), language, ...(phone.trim() ? { phone: phone.trim(), callOptIn } : {}) }
-      const session = mode === 'create'
-        ? await publicApi.createGroup({ ...contact, groupName: groupName.trim() })
-        : await publicApi.join({ ...contact, inviteCode: inviteCode.trim() })
-      openSession(session)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setBusy(false)
-    }
+    void attempt(async () => {
+      const contact = {
+        name: name.trim(),
+        language,
+        ...(phone.trim() ? { phone: phone.trim(), callOptIn } : {}),
+      }
+      const session =
+        mode === 'create'
+          ? await publicApi.createGroup({ ...contact, groupName: groupName.trim() })
+          : await publicApi.join({ ...contact, inviteCode: inviteCode.trim() })
+      history.replaceState(null, '', '/')
+      onSessionsChange(storeSession(session), session.token)
+    })
   }
 
-  return <main className="home-shell">
-    <section className="home-card" aria-labelledby="home-title">
-      <div className="brand-mark"><Users aria-hidden="true" /><span>Common Ground</span></div>
-      <h1 id="home-title">{t('appName')}</h1>
-      <p className="home-tagline">{t('tagline')}</p>
-      {!mode ? <div className="home-actions">
-        <button className="button button-primary button-large" onClick={tryDemo} disabled={busy}><Volume2 aria-hidden="true" />{t('tryDemo')}</button>
-        <button className="button button-secondary button-large" onClick={() => setMode('create')}><Users aria-hidden="true" />{t('createGroup')}</button>
-        <button className="button button-secondary button-large" onClick={() => setMode('join')}><ArrowRight aria-hidden="true" />{t('joinGroup')}</button>
-      </div> : <form className="entry-form" onSubmit={submit}>
-        <button className="text-button back-button" type="button" onClick={() => { setMode(null); setError('') }}><ArrowLeft aria-hidden="true" />{t('back')}</button>
-        <h2>{mode === 'create' ? t('createGroup') : t('joinGroup')}</h2>
-        {mode === 'create' ? <label>{t('groupName')}<input required value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label> : <>
-          <label>{t('inviteCode')}<input required value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} autoComplete="off" /></label>
-          {inviteGroupName && <p className="invite-preview">{inviteGroupName}</p>}
-        </>}
-        <label>{t('yourName')}<input required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
-        <label>{t('yourLanguage')}<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>{([['ml', 'Malayalam'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['en', 'English']] as [Language, string][]).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
-        <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
-        {phone.trim() && <label className="check-row"><input type="checkbox" checked={callOptIn} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>}
-        <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
-      </form>}
-      {error && <p className="alert-banner" role="alert">{error}</p>}
-    </section>
-  </main>
+  return (
+    <main className="home">
+      <section className="hero">
+        <p className="wordmark">
+          <Users aria-hidden="true" /> {t('appName')}
+        </p>
+        <h1>{t('tagline')}</h1>
+        <ol className="steps">
+          <li>
+            <Mic aria-hidden="true" />
+            <span>{t('stepSpeak')}</span>
+          </li>
+          <li>
+            <Handshake aria-hidden="true" />
+            <span>{t('stepAgree')}</span>
+          </li>
+          <li>
+            <Ear aria-hidden="true" />
+            <span>{t('stepHear')}</span>
+          </li>
+        </ol>
+      </section>
+
+      <section className="entry">
+        <fieldset className="languages">
+          <legend>{t('yourLanguage')}</legend>
+          {LANGUAGES.map((item) => (
+            <label key={item} className={item === language ? 'pill is-selected' : 'pill'}>
+              <input
+                type="radio"
+                name="language"
+                className="sr-only"
+                checked={item === language}
+                onChange={() => setLanguage(item)}
+              />
+              {languageNames[item]}
+            </label>
+          ))}
+        </fieldset>
+
+        {mode === null ? (
+          <div className="stack">
+            <button
+              type="button"
+              className="btn btn-primary btn-large"
+              onClick={() => setMode('create')}
+            >
+              <Plus aria-hidden="true" />
+              <span>{t('createGroup')}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet btn-large"
+              onClick={() => setMode('join')}
+            >
+              <UserPlus aria-hidden="true" />
+              <span>{t('joinGroup')}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-large"
+              disabled={busy}
+              onClick={() => void explore()}
+            >
+              {t('tryDemo')}
+            </button>
+          </div>
+        ) : (
+          <form className="stack" onSubmit={submit}>
+            <button
+              type="button"
+              className="btn btn-ghost back"
+              onClick={() => {
+                setMode(null)
+                setError('')
+              }}
+            >
+              <ArrowLeft aria-hidden="true" />
+              <span>{t('back')}</span>
+            </button>
+            <h2>{t(mode === 'create' ? 'createGroup' : 'joinGroup')}</h2>
+            {mode === 'create' ? (
+              <label className="labelled">
+                {t('groupName')}
+                <input
+                  className="field"
+                  required
+                  maxLength={60}
+                  value={groupName}
+                  onChange={(event) => setGroupName(event.target.value)}
+                />
+              </label>
+            ) : (
+              <label className="labelled">
+                {t('inviteCode')}
+                <input
+                  className="field"
+                  required
+                  autoComplete="off"
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value)}
+                />
+                {inviteGroup && <strong className="invite-name">{inviteGroup}</strong>}
+              </label>
+            )}
+            <label className="labelled">
+              {t('yourName')}
+              <input
+                className="field"
+                required
+                maxLength={40}
+                autoComplete="name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+            <label className="labelled">
+              {t('phoneOptional')}
+              <input
+                className="field"
+                type="tel"
+                autoComplete="tel"
+                placeholder="+91"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+              />
+            </label>
+            {phone.trim() && (
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={callOptIn}
+                  onChange={(event) => setCallOptIn(event.target.checked)}
+                />
+                <span>{t('allowCalls')}</span>
+              </label>
+            )}
+            <button type="submit" className="btn btn-primary btn-large" disabled={busy}>
+              {t(mode === 'create' ? 'create' : 'join')}
+            </button>
+          </form>
+        )}
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+    </main>
+  )
 }

@@ -8,6 +8,7 @@ import type {
   JoinBody,
   Session,
   SettingsBody,
+  SpeechBody,
   UpdateMeBody,
 } from '../../shared/api'
 
@@ -65,6 +66,15 @@ export function createApi(token: string) {
     answerCall: (id: string) => call('POST', `/calls/${id}/answer`, {}),
     declineCall: (id: string) => call('POST', `/calls/${id}/decline`, {}),
     pressDigit: (id: string, digit: string) => call('POST', `/calls/${id}/digit`, { digit }),
+    speech: async (body: SpeechBody): Promise<Blob> => {
+      const response = await fetch('/api/speech', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new ApiError(response.status, 'Speech is not available')
+      return response.blob()
+    },
     audioUrl: (messageId: string) =>
       `/api/messages/${messageId}/audio?token=${encodeURIComponent(token)}`,
     socketUrl: () =>

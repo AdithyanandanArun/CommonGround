@@ -10,3 +10,11 @@ export function localizedDecision(decision: DecisionView, language: Language): L
     ? { text: translation, language, translated: true }
     : { text: original, language: decision.language, translated: false }
 }
+
+export function needsAnswer(decision: DecisionView, memberId: string): boolean {
+  const version = decision.versions.at(-1)
+  if (!version || !version.eligibleMemberIds.includes(memberId)) return false
+  if (decision.status === 'agreed') return decision.unacknowledged.includes(memberId)
+  if (decision.status === 'withdrawn') return false
+  return !version.votes.some((vote) => vote.memberId === memberId)
+}

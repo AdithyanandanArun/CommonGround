@@ -1,32 +1,45 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { CircleStop, Play } from 'lucide-react'
-import { useSpeech } from '../voice/useSpeech'
+import { Pause, Play } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useGroup } from '../lib/context'
 import { localizedDecision } from '../lib/text'
+import { useSpeech } from '../voice/useSpeech'
 
 export function ListenLatest() {
   const { state, t } = useGroup()
-  const speech = useSpeech()
-  const latest = useMemo(() => [...state.decisions].reverse().filter((decision) => decision.status === 'agreed' && decision.waitingOn.length === 0 && decision.versions.length)
-    .sort((a, b) => new Date(b.versions.at(-1)?.createdAt ?? 0).getTime() - new Date(a.versions.at(-1)?.createdAt ?? 0).getTime())[0], [state.decisions])
-  const latestVersion = latest?.versions.at(-1)
-  const localized = latest && localizedDecision(latest, state.me.language)
-  const text = localized?.text ?? ''
-  const language = localized?.language ?? state.me.language
+  const { speak, stop, speaking } = useSpeech()
   const spoken = useRef('')
+  const latest = [...state.decisions]
+    .reverse()
+    .filter((decision) => decision.status === 'agreed' && decision.waitingOn.length === 0)
+    .sort((a, b) =>
+      (b.versions.at(-1)?.createdAt ?? '').localeCompare(a.versions.at(-1)?.createdAt ?? ''),
+    )[0]
+  const localized = latest && localizedDecision(latest, state.me.language)
+  const key = latest ? `${latest.id}:${latest.versions.length}:${state.me.language}` : ''
 
   useEffect(() => {
-    if (!latest || !latestVersion || !text) return
-    const key = `${latest.id}:${latestVersion.number}`
-    if (spoken.current === key) return
+    if (!localized || spoken.current === key) return
     spoken.current = key
-    speech.speak(text, language)
-  }, [latest?.id, latestVersion?.number, text, language])
+    speak(localized.text, localized.language)
+  }, [key, localized?.text])
 
-  if (!latest || !latestVersion || !text) return null
-  return <section className="listen-latest" aria-label={t('listenLatest')}>
-    <div><strong>{t('listenLatest')}</strong>
-    <p>{text}</p></div>
-    <button className="button button-primary" onClick={() => speech.speaking ? speech.stop() : speech.speak(text, language)}>{speech.speaking ? <CircleStop aria-hidden="true" /> : <Play aria-hidden="true" />}{speech.speaking ? t('stop') : t('listen')}</button>
-  </section>
+  if (!localized) return null
+  const Icon = speaking ? Pause : Play
+
+  return (
+    <section className="latest" aria-label={t('latestDecision')}>
+      <button
+        type="button"
+        className="play"
+        aria-label={speaking ? t('stop') : t('listenLatest')}
+        onClick={() => (speaking ? stop() : speak(localized.text, localized.language))}
+      >
+        <Icon aria-hidden="true" />
+      </button>
+      <div>
+        <span className="muted">{t('latestDecision')}</span>
+        <p lang={localized.language}>{localized.text}</p>
+      </div>
+    </section>
+  )
 }

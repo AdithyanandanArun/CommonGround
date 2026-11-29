@@ -1,68 +1,191 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronUp, History, Link2 } from 'lucide-react'
+import { Check, Ear, Hourglass, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { useId } from 'react'
 import type { DecisionView } from '../../shared/api'
-import { AudioButton } from '../voice/AudioButton'
-import { ListenButton } from '../voice/ListenButton'
+import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
 import { localizedDecision } from '../lib/text'
+import { AudioButton } from '../voice/AudioButton'
+import { ListenButton } from '../voice/ListenButton'
+import { Avatar } from './Avatar'
 
-type Props = { decision: DecisionView }
+const STATUS: Record<DecisionView['status'], StringKey> = {
+  open: 'statusOpen',
+  agreed: 'statusAgreed',
+  reopened: 'statusReopened',
+  withdrawn: 'statusWithdrawn',
+}
 
-export function DecisionCard({ decision }: Props) {
+export function DecisionCard({ decision }: { decision: DecisionView }) {
   const { state, api, run, t, busy } = useGroup()
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const titleId = useId()
   const version = decision.versions.at(-1)
+  if (!version) return null
+
   const { text, language, translated } = localizedDecision(decision, state.me.language)
-  const decisionName = (id: string) => {
+  const person = (id: string) => state.members.find((member) => member.id === id)?.name ?? '?'
+  const name = (id: string) => {
     const item = state.decisions.find((entry) => entry.id === id)
     return item ? localizedDecision(item, state.me.language).text : ''
   }
-  const recordings = state.messages.filter((message) => message.hasAudio && decision.messageIds.includes(message.id))
-  const reasonText = (reason: string) => reason === 'objection' ? t('kindObject') : reason === 'withdrawn' ? t('statusWithdrawn') : reason
-  const memberName = (id: string) => state.members.find((member) => member.id === id)?.name ?? id
-  const votes = version?.votes ?? []
-  const agreed = votes.filter((vote) => vote.choice === 'agree')
-  const objected = votes.filter((vote) => vote.choice === 'object')
-  const silent = (version?.eligibleMemberIds ?? []).filter((id) => !votes.some((vote) => vote.memberId === id))
-  const ownVote = votes.find((vote) => vote.memberId === state.me.id)?.choice
-  const canVote = version?.eligibleMemberIds.includes(state.me.id) ?? false
-  const heardIds = (version?.acknowledgements ?? []).map((item) => item.memberId)
-  const heard = (version?.eligibleMemberIds ?? []).filter((id) => heardIds.includes(id))
-  const notHeard = decision.unacknowledged
-  const dependencies = decision.dependsOn.map((id) => state.decisions.find((item) => item.id === id)).filter((item): item is DecisionView => Boolean(item))
-  const statusKey = decision.status === 'agreed' ? 'statusAgreed' : decision.status === 'withdrawn' ? 'statusWithdrawn' : decision.status === 'reopened' ? 'statusReopened' : 'statusOpen'
+  const voteOf = (id: string) => version.votes.find((vote) => vote.memberId === id)?.choice
+  const eligible = version.eligibleMemberIds
+  const agreed = version.votes.filter((vote) => vote.choice === 'agree').length
+  const heard = version.acknowledgements.length
+  const myVote = voteOf(state.me.id)
+  const canVote = decision.status !== 'withdrawn' && eligible.includes(state.me.id)
+  const undecided = decision.status === 'open' || decision.status === 'reopened'
+  const unheard = decision.status === 'agreed' && decision.unacknowledged.includes(state.me.id)
+  const recordings = state.messages.filter(
+    (message) => message.hasAudio && decision.messageIds.includes(message.id),
+  )
+  const reason = (value: string) =>
+    value === 'objection'
+      ? t('kindObject')
+      : value === 'withdrawn'
+        ? t('statusWithdrawn')
+        : value
 
-  return <article className={`decision-card status-${decision.status}`}>
-    <div className="decision-heading"><span className={`status-badge badge-${decision.status}`}>{t(statusKey)}</span><span className="version-label">{t('version')} {version?.number ?? 1}</span></div>
-    <p className="decision-text" lang={language}>{text}</p>
-    {!translated && <span className="untranslated-tag">{t('untranslated')}</span>}
-    {text && <div className="message-actions"><ListenButton text={text} language={language} /></div>}
-    <div className="vote-summary" aria-label={`${agreed.length} ${t('agreeCount')}, ${objected.length} ${t('objectCount')}, ${silent.length} ${t('silentCount')}`}>
-      <VoterGroup label={t('agreeCount')} ids={agreed.map((vote) => vote.memberId)} memberName={memberName} />
-      <VoterGroup label={t('objectCount')} ids={objected.map((vote) => vote.memberId)} memberName={memberName} />
-      <VoterGroup label={t('silentCount')} ids={silent} memberName={memberName} />
-    </div>
-    {decision.status === 'agreed' && <div className="acknowledgement-summary">
-      <VoterGroup label={t('heardBy')} ids={heard} memberName={memberName} />
-      <VoterGroup label={t('notHeardBy')} ids={notHeard} memberName={memberName} />
-    </div>}
-    {!!(version?.affectedMemberIds.length) && <p className="detail-line"><strong>{t('affects')}:</strong> {version.affectedMemberIds.map(memberName).join(', ')}</p>}
-    {dependencies.length > 0 && <p className="detail-line"><strong>{t('dependsOn')}:</strong> {dependencies.map((item) => decisionName(item.id)).join('; ')}</p>}
-    {!!decision.waitingOn.length && <p className="detail-line"><strong>{t('waitingOn')}:</strong> {decision.waitingOn.map(decisionName).join('; ')}</p>}
-    <div className="decision-actions">
-      {decision.status !== 'withdrawn' && <>
-        <button className={`button vote-button ${ownVote === 'agree' ? 'selected' : ''}`} aria-pressed={ownVote === 'agree'} disabled={busy || !canVote || ownVote === 'agree'} onClick={() => void run(() => api.vote(decision.id, 'agree', version?.number ?? 1))}>{t('agree')}</button>
-        <button className={`button vote-button ${ownVote === 'object' ? 'selected' : ''}`} aria-pressed={ownVote === 'object'} disabled={busy || !canVote || ownVote === 'object'} onClick={() => void run(() => api.vote(decision.id, 'object', version?.number ?? 1))}>{t('object')}</button>
-      </>}
-      {decision.status === 'agreed' && decision.unacknowledged.includes(state.me.id) && version && <button className="button button-primary" onClick={() => void run(() => api.acknowledge(decision.id, version.number))}>{t('acknowledge')}</button>}
-      {state.me.id === decision.authorId && decision.status !== 'withdrawn' && <button className="button button-warn" onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}>{t('withdraw')}</button>}
-    </div>
-    {recordings.length > 0 && <div className="recording-links"><strong><Link2 aria-hidden="true" />{t('original')}:</strong>{recordings.map((message) => <AudioButton key={message.id} src={api.audioUrl(message.id)} />)}</div>}
-    <button className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}<History aria-hidden="true" />{t('history')}</button>
-    {historyOpen && <ol className="history-list">{decision.versions.map((item) => <li key={item.number}><strong>{t('version')} {item.number}:</strong> {item.text}{item.reason && <span className="history-reason">{reasonText(item.reason)}</span>}</li>)}</ol>}
-  </article>
-}
+  const vote = (choice: 'agree' | 'object') =>
+    void run(() => api.vote(decision.id, choice, version.number))
 
-function VoterGroup({ label, ids, memberName }: { label: string; ids: string[]; memberName: (id: string) => string }) {
-  return <div className="voter-group"><strong>{label} <span>{ids.length}</span></strong>{ids.length > 0 && <ul className="voter-list">{ids.map((id) => <li key={id}><span className="avatar" aria-hidden="true">{memberName(id).slice(0, 1)}</span><span>{memberName(id)}</span></li>)}</ul>}</div>
+  const voteButtons = (
+    <div className="row">
+      <button
+        type="button"
+        className={myVote === 'agree' ? 'btn btn-quiet is-chosen' : 'btn btn-primary'}
+        aria-pressed={myVote === 'agree'}
+        disabled={busy || myVote === 'agree'}
+        onClick={() => vote('agree')}
+      >
+        <ThumbsUp aria-hidden="true" />
+        <span>{t('agree')}</span>
+      </button>
+      <button
+        type="button"
+        className={myVote === 'object' ? 'btn btn-quiet is-chosen' : 'btn btn-danger'}
+        aria-pressed={myVote === 'object'}
+        disabled={busy || myVote === 'object'}
+        onClick={() => vote('object')}
+      >
+        <ThumbsDown aria-hidden="true" />
+        <span>{t('object')}</span>
+      </button>
+    </div>
+  )
+
+  return (
+    <article className={`decision is-${decision.status}`} aria-labelledby={titleId}>
+      <div className="decision-top">
+        <span className={`status is-${decision.status}`}>{t(STATUS[decision.status])}</span>
+        <ListenButton text={text} language={language} />
+      </div>
+      <h3 id={titleId} className="decision-title" lang={language}>
+        {text}
+      </h3>
+      {!translated && <span className="tag">{t('untranslated')}</span>}
+
+      <div className="decision-progress">
+        <div className="avatars">
+          {eligible.map((id) => (
+            <Avatar
+              key={id}
+              id={id}
+              name={person(id)}
+              state={voteOf(id) ?? 'silent'}
+            />
+          ))}
+        </div>
+        <span className="count">
+          {agreed}/{eligible.length} {t('agreeCount')}
+        </span>
+        {decision.status === 'agreed' && (
+          <span className="count">
+            <Ear aria-hidden="true" /> {heard}/{eligible.length} {t('heardCount')}
+          </span>
+        )}
+      </div>
+
+      {decision.waitingOn.length > 0 && (
+        <p className="waiting">
+          <Hourglass aria-hidden="true" />
+          <span>
+            {t('waitingOn')}: {decision.waitingOn.map(name).join('; ')}
+          </span>
+        </p>
+      )}
+
+      {undecided && canVote && voteButtons}
+      {unheard && (
+        <button
+          type="button"
+          className="btn btn-primary btn-wide"
+          disabled={busy}
+          onClick={() => void run(() => api.acknowledge(decision.id, version.number))}
+        >
+          <Check aria-hidden="true" />
+          <span>{t('acknowledge')}</span>
+        </button>
+      )}
+
+      <details className="decision-details">
+        <summary>{t('moreDetails')}</summary>
+        <dl>
+          {(
+            [
+              ['agreeCount', eligible.filter((id) => voteOf(id) === 'agree').map(person)],
+              ['objectCount', eligible.filter((id) => voteOf(id) === 'object').map(person)],
+              ['silentCount', eligible.filter((id) => !voteOf(id)).map(person)],
+              [
+                'heardBy',
+                decision.status === 'agreed'
+                  ? version.acknowledgements.map((entry) => person(entry.memberId))
+                  : [],
+              ],
+              [
+                'notHeardBy',
+                decision.status === 'agreed' ? decision.unacknowledged.map(person) : [],
+              ],
+              ['affects', version.affectedMemberIds.map(person)],
+              ['dependsOn', decision.dependsOn.map(name)],
+            ] as [StringKey, string[]][]
+          )
+            .filter(([, values]) => values.length > 0)
+            .map(([label, values]) => (
+              <div key={label}>
+                <dt>{t(label)}</dt>
+                <dd>{values.join(', ')}</dd>
+              </div>
+            ))}
+        </dl>
+        {recordings.map((message) => (
+          <AudioButton key={message.id} src={api.audioUrl(message.id)} />
+        ))}
+        {decision.versions.length > 1 && (
+          <>
+            <h4>{t('history')}</h4>
+            <ol className="history">
+              {decision.versions.map((item) => (
+                <li key={item.number}>
+                  {item.text}
+                  {item.reason && <span className="muted"> {reason(item.reason)}</span>}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+        {!undecided && canVote && voteButtons}
+        {(state.me.id === decision.authorId || state.me.isAdmin) &&
+          decision.status !== 'withdrawn' && (
+            <button
+              type="button"
+              className="btn btn-danger btn-wide"
+              disabled={busy}
+              onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}
+            >
+              {t('withdraw')}
+            </button>
+          )}
+      </details>
+    </article>
+  )
 }
