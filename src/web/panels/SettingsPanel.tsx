@@ -58,7 +58,8 @@ function ServiceCard({ integration }: { integration: IntegrationView }) {
   const [values, setValues] = useState<Partial<Record<SettingKey, string>>>({})
   const [saved, setSaved] = useState(false)
   const filled = Object.values(values).some((value) => value?.trim())
-  const Icon = integration.ready ? CircleCheck : CircleDashed
+  const flowApp = integration.id === 'wispr' && !integration.ready
+  const Icon = integration.ready || flowApp ? CircleCheck : CircleDashed
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -77,11 +78,13 @@ function ServiceCard({ integration }: { integration: IntegrationView }) {
     <section className="card">
       <div className="service-head">
         <h3>{service.name}</h3>
-        <span className={integration.ready ? 'service-state is-ready' : 'service-state'}>
-          <Icon aria-hidden="true" /> {t(integration.ready ? 'ready' : 'keyNotSet')}
+        <span className={integration.ready || flowApp ? 'service-state is-ready' : 'service-state'}>
+          <Icon aria-hidden="true" />{' '}
+          {t(flowApp ? 'flowApp' : integration.ready ? 'ready' : 'keyNotSet')}
         </span>
       </div>
       <p className="muted">{t(service.about)}</p>
+      {flowApp && <p className="muted">{t('flowOptionalKey')}</p>}
       {integration.missing.includes('PUBLIC_BASE_URL') && (
         <p className="muted">PUBLIC_BASE_URL</p>
       )}
