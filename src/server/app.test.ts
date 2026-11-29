@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DraftResult, GroupState, Session } from '../shared/api'
+import { parseCommand, respond } from '../web/lib/voiceConsole'
 import { encodeWav } from '../web/voice/wav'
 import { createApp } from './app'
 import { openDatabase } from './db'
@@ -444,6 +445,148 @@ describe('team-managed Sarvam speech', () => {
     expect((await stateOf(son)).integrations.find((item) => item.id === 'sarvam')?.ready).toBe(false)
     expect((await send('POST', '/speech', { text: 'Hello', language: 'en' }, son.token)).status).toBe(400)
     expect((await send('POST', '/messages', { text: 'Hello', language: 'en' }, son.token)).status).toBe(200)
+  })
+})
+
+describe('stateless transcription', () => {
+  const audio = (samples = 1600) => Buffer.from(encodeWav(new Float32Array(samples), 16000)).toString('base64')
+  const transcript = (text: string) => async () => new Response(JSON.stringify({ transcript: text }))
+  const body = (overrides: object = {}) => ({ language: 'en', audioBase64: audio(), ...overrides })
+  async function enable(fetchImpl?: typeof fetch) {
+    await context.app.close()
+    db.close()
+    await build({ sarvamApiKey: 'team-secret-never-return', sarvamFetch: fetchImpl })
+  }
+
+  it('returns text and leaves state, messages, decisions and audio files untouched', async () => {
+    await enable(transcript("I can't bring the car."))
+    const { son } = await demo()
+    const before = await stateOf(son)
+    const result = await send('POST', '/transcriptions', body(), son.token)
+    expect(result.status).toBe(200)
+    expect(result.data).toEqual({ text: "I can't bring the car." })
+    expect(await stateOf(son)).toEqual(before)
+    expect(await readdir(join(dataDir, 'audio')).catch(() => [])).toEqual([])
+  })
+
+  it('does not confirm or acknowledge plans when the spoken words are commands', async () => {
+    await enable(transcript('confirm'))
+    const { son } = await demo()
+    const before = await stateOf(son)
+    expect((await send('POST', '/transcriptions', body(), son.token)).data).toEqual({ text: 'confirm' })
+    await enable(transcript('I agree.'))
+    expect((await send('POST', '/transcriptions', body(), son.token)).data).toEqual({ text: 'I agree.' })
+    expect(await stateOf(son)).toEqual(before)
+  })
+
+  it('only acknowledges the spoken target after a separate confirm, bound to its version', async () => {
+    await enable(transcript('Confirm.'))
+    const { son } = await demo()
+    const before = await stateOf(son)
+    const { pending } = respond({ command: 'attention', state: before })
+    expect(pending).toBeDefined()
+    const heard = (await send('POST', '/transcriptions', body(), son.token)).data as { text: string }
+    expect(await stateOf(son)).toEqual(before)
+
+    const target = respond({ command: parseCommand(heard.text), state: before, pending, expected: pending }).acknowledge!
+    const url = `/decisions/${target.decisionId}/acknowledge`
+    expect((await send('POST', url, { version: target.version + 1 }, son.token)).status).toBe(409)
+    expect(await stateOf(son)).toEqual(before)
+    expect((await send('POST', url, { version: target.version }, son.token)).status).toBe(200)
+    const after = await stateOf(son)
+    const changed = after.decisions.filter((decision, index) => JSON.stringify(decision) !== JSON.stringify(before.decisions[index]))
+    expect(changed.map((decision) => decision.id)).toEqual([target.decisionId])
+    expect(changed[0]!.unacknowledged).not.toContain(son.memberId)
+    expect(after.messages).toEqual(before.messages)
+    expect(respond({ command: 'confirm', state: after, pending, expected: pending }).acknowledge).toBeUndefined()
+  })
+
+  it('refuses a confirm when the plan changes after the target was announced', async () => {
+    const { son, daughter } = await demo()
+    const announced = await stateOf(daughter)
+    const car = announced.decisions[1]!
+    await say(son, "I can't bring the car.")
+    const url = `/decisions/${car.id}/acknowledge`
+    const result = await send('POST', url, { version: car.versions.at(-1)!.number }, daughter.token)
+    expect(result.status).toBe(409)
+    expect((await stateOf(daughter)).decisions[1]!.versions.flatMap((version) => version.acknowledgements)).toEqual([])
+  })
+
+  it('requires authentication before calling the provider', async () => {
+    let calls = 0
+    await enable(async () => { calls++; return new Response(JSON.stringify({ transcript: 'Hi' })) })
+    expect((await send('POST', '/transcriptions', body())).status).toBe(401)
+    expect(calls).toBe(0)
+  })
+
+  it('rejects missing, invalid, oversized and unknown-language requests before the provider', async () => {
+    let calls = 0
+    await enable(async () => { calls++; return new Response(JSON.stringify({ transcript: 'Hi' })) })
+    const { son } = await demo()
+    const oversized = audio(530_000)
+    expect(Buffer.from(oversized, 'base64').length).toBeGreaterThan(1024 * 1024)
+    const cases = [
+      { language: 'en' },
+      { language: 'en', audioBase64: Buffer.from('not a wav file at all, really not').toString('base64') },
+      body({ audioBase64: oversized }),
+      body({ language: 'invalid' }),
+    ]
+    for (const payload of cases) {
+      expect((await send('POST', '/transcriptions', payload, son.token)).status).toBe(400)
+    }
+    expect(calls).toBe(0)
+  })
+
+  it('explains that transcription is unavailable without a provider while typed drafts still work', async () => {
+    const { son } = await demo()
+    const result = await send('POST', '/transcriptions', body(), son.token)
+    expect(result.status).toBe(400)
+    expect(result.data.error).toBe('Voice transcription is not set up. Type your command instead.')
+    expect((await send('POST', '/messages', { text: 'Hello', language: 'en' }, son.token)).status).toBe(200)
+  })
+
+  it('maps provider failures to a 400 without leaking the key or provider details', async () => {
+    await enable(async () => new Response('private details team-secret-never-return', { status: 403 }))
+    const { son } = await demo()
+    const result = await send('POST', '/transcriptions', body(), son.token)
+    expect(result.status).toBe(400)
+    expect(JSON.stringify(result.data)).not.toMatch(/private details|team-secret-never-return/)
+  })
+
+  it('reports silence as a clear error', async () => {
+    await enable(transcript('   '))
+    const { son } = await demo()
+    const result = await send('POST', '/transcriptions', body(), son.token)
+    expect(result.status).toBe(400)
+    expect(result.data.error).toMatch(/^No speech was detected/)
+  })
+
+  it('falls back to Wispr when no Sarvam key is configured', async () => {
+    await context.app.close()
+    db.close()
+    await build()
+    const owner = (await send('POST', '/groups', { groupName: 'Family', name: 'Asha', language: 'en' })).data as Session
+    expect((await send('PUT', '/settings', { wispr_api_key: 'wispr-team-secret' }, owner.token)).status).toBe(200)
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ text: ' Wispr heard this ' })))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const result = await send('POST', '/transcriptions', body(), owner.token)
+      expect(result.status).toBe(200)
+      expect(result.data).toEqual({ text: 'Wispr heard this' })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(result.data)).not.toContain('wispr-team-secret')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('rate limits transcription requests per minute', async () => {
+    await enable(transcript('Hello'))
+    const { son } = await demo()
+    for (let i = 0; i < 20; i++) {
+      expect((await send('POST', '/transcriptions', body(), son.token)).status).toBe(200)
+    }
+    expect((await send('POST', '/transcriptions', body(), son.token)).status).toBe(429)
   })
 })
 
