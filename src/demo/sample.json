@@ -1,0 +1,71 @@
+{
+  "groupName": "Ammini’s hospital visit",
+  "members": [
+    { "key": "daughter", "name": "Meera", "language": "ml", "callOptIn": false, "isAdmin": true },
+    { "key": "son", "name": "Arjun", "language": "en", "callOptIn": false, "isAdmin": false },
+    { "key": "uncle", "name": "Ravi", "language": "hi", "callOptIn": false, "isAdmin": false },
+    { "key": "grandmother", "name": "Ammini", "language": "ml", "phone": "+910000000000", "callOptIn": true, "isAdmin": false }
+  ],
+  "messages": [
+    {
+      "key": "appointment",
+      "author": "daughter",
+      "kind": "proposal",
+      "language": "ml",
+      "text": {
+        "en": "Let's book the appointment for Monday.",
+        "ml": "തിങ്കളാഴ്ചത്തേക്ക് അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യാം.",
+        "hi": "चलिए सोमवार के लिए अपॉइंटमेंट बुक करें।",
+        "ta": "திங்கட்கிழமைக்கு மருத்துவரிடம் நேரம் பதிவு செய்யலாம்."
+      },
+      "affects": ["grandmother"],
+      "dependsOn": [],
+      "agreedBy": ["son", "uncle"]
+    },
+    {
+      "key": "transport",
+      "author": "son",
+      "kind": "commitment",
+      "language": "en",
+      "text": {
+        "en": "I'll bring the car on Monday.",
+        "ml": "തിങ്കളാഴ്ച ഞാൻ കാർ കൊണ്ടുവരാം.",
+        "hi": "मैं सोमवार को कार लेकर आऊँगा।",
+        "ta": "திங்கட்கிழமை நான் காரைக் கொண்டு வருகிறேன்."
+      },
+      "affects": ["son", "grandmother"],
+      "dependsOn": ["appointment"],
+      "agreedBy": ["daughter", "uncle"]
+    },
+    {
+      "key": "pickup",
+      "author": "son",
+      "kind": "proposal",
+      "language": "en",
+      "text": {
+        "en": "Let's pick her up at 9 AM.",
+        "ml": "രാവിലെ 9 മണിക്ക് അമ്മൂമ്മയെ കൂട്ടിക്കൊണ്ടുപോകാം.",
+        "hi": "चलिए उन्हें सुबह 9 बजे लेने चलें।",
+        "ta": "காலை 9 மணிக்கு அவரை அழைத்துச் செல்லலாம்."
+      },
+      "affects": ["grandmother", "son"],
+      "dependsOn": ["transport"],
+      "agreedBy": ["daughter", "uncle"]
+    },
+    {
+      "key": "accompany",
+      "author": "uncle",
+      "kind": "commitment",
+      "language": "hi",
+      "text": {
+        "en": "I'll accompany her.",
+        "ml": "ഞാൻ അമ്മൂമ്മയുടെ കൂടെ പോകാം.",
+        "hi": "मैं उनके साथ जाऊँगा।",
+        "ta": "நான் அவருடன் வருகிறேன்."
+      },
+      "affects": ["uncle", "grandmother"],
+      "dependsOn": ["appointment"],
+      "agreedBy": ["daughter"]
+    }
+  ]
+}
