@@ -47,8 +47,8 @@ export function AudioButton({ src }: { src: string }) {
 
   return (
     <span className="voice-audio">
-      <button type="button" className="voice-button" aria-pressed={playing} onClick={toggle}>
-        {playing ? <Square aria-hidden="true" size={22} /> : <Play aria-hidden="true" size={22} />}
+      <button type="button" className="btn btn-ghost" aria-pressed={playing} onClick={toggle}>
+        {playing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
         <span>{t('original')}</span>
       </button>
       {failed && (

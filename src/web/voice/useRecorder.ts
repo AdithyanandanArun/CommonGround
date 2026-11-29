@@ -10,6 +10,7 @@ export type RecorderStatus = 'idle' | 'recording' | 'unavailable'
 export type Recorder = {
   status: RecorderStatus
   seconds: number
+  level: number
   start: () => Promise<void>
   stop: () => Promise<string | undefined>
   cancel: () => void
@@ -19,6 +20,8 @@ type Session = {
   stream: MediaStream
   recorder: MediaRecorder
   chunks: Blob[]
+  meter?: AudioContext
+  meterTimer: number
   tick: number
   cap: number
 }
@@ -46,6 +49,8 @@ async function encodeClip(blob: Blob): Promise<string | undefined> {
 
 async function finalize(session: Session, keep: boolean): Promise<string | undefined> {
   const { recorder, stream, chunks } = session
+  window.clearInterval(session.meterTimer)
+  void session.meter?.close().catch(() => undefined)
   if (recorder.state !== 'inactive') {
     await new Promise<void>((resolve) => {
       recorder.addEventListener('stop', () => resolve(), { once: true })
@@ -62,14 +67,16 @@ async function finalize(session: Session, keep: boolean): Promise<string | undef
   return encodeClip(new Blob(chunks, { type: recorder.mimeType }))
 }
 
-export function useRecorder(): Recorder {
+export function useRecorder(onLimit: () => void): Recorder {
+  const limitRef = useRef(onLimit)
+  limitRef.current = onLimit
+  const [level, setLevel] = useState(0)
   const [status, setStatus] = useState<RecorderStatus>('idle')
   const [seconds, setSeconds] = useState(0)
   const sessionRef = useRef<Session | null>(null)
   const startingRef = useRef(false)
   const generationRef = useRef(0)
   const mountedRef = useRef(false)
-  const pendingResultRef = useRef<Promise<string | undefined> | null>(null)
 
   const end = useCallback((keep: boolean): Promise<string | undefined> | undefined => {
     const session = sessionRef.current
@@ -79,6 +86,7 @@ export function useRecorder(): Recorder {
     window.clearTimeout(session.cap)
     setStatus('idle')
     setSeconds(0)
+    setLevel(0)
     return finalize(session, keep)
   }, [])
 
@@ -125,6 +133,7 @@ export function useRecorder(): Recorder {
       stream,
       recorder,
       chunks,
+      meterTimer: 0,
       tick: 0,
       cap: 0,
     }
@@ -134,8 +143,25 @@ export function useRecorder(): Recorder {
     session.tick = window.setInterval(() => setSeconds((value) => value + 1), 1000)
     session.cap = window.setTimeout(() => {
       if (sessionRef.current !== session) return
-      pendingResultRef.current = end(true) ?? null
+      limitRef.current()
     }, MAX_SECONDS * 1000)
+
+    try {
+      const meter = new AudioContext()
+      const analyser = meter.createAnalyser()
+      analyser.fftSize = 512
+      meter.createMediaStreamSource(stream).connect(analyser)
+      const samples = new Uint8Array(analyser.fftSize)
+      session.meter = meter
+      session.meterTimer = window.setInterval(() => {
+        analyser.getByteTimeDomainData(samples)
+        let peak = 0
+        for (const sample of samples) peak = Math.max(peak, Math.abs(sample - 128))
+        setLevel(Math.min(1, peak / 80))
+      }, 100)
+    } catch {
+      session.meterTimer = 0
+    }
 
     sessionRef.current = session
     recorder.start(TIMESLICE_MS)
@@ -145,16 +171,11 @@ export function useRecorder(): Recorder {
 
   const stop = useCallback(async (): Promise<string | undefined> => {
     generationRef.current += 1
-    const ending = end(true)
-    if (ending) return ending
-    const stored = pendingResultRef.current
-    pendingResultRef.current = null
-    return stored ?? undefined
+    return end(true)
   }, [end])
 
   const cancel = useCallback(() => {
     generationRef.current += 1
-    pendingResultRef.current = null
     void end(false)
   }, [end])
 
@@ -163,10 +184,9 @@ export function useRecorder(): Recorder {
     return () => {
       mountedRef.current = false
       generationRef.current += 1
-      pendingResultRef.current = null
       void end(false)
     }
   }, [end])
 
-  return { status, seconds, start, stop, cancel }
+  return { status, seconds, level, start, stop, cancel }
 }

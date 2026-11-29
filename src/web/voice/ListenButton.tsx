@@ -3,27 +3,21 @@ import type { Language } from '../../shared/api'
 import { useGroup } from '../lib/context'
 import { useSpeech } from './useSpeech'
 
-export function ListenButton({ text, language }: { text: string; language: Language }) {
-  const { t } = useGroup()
-  const { speak, stop, speaking, available } = useSpeech()
+type Props = { text: string; language: Language; prominent?: boolean }
 
-  if (!available) {
-    return (
-      <button type="button" className="voice-button" disabled>
-        <Volume2 aria-hidden="true" size={22} />
-        <span>{t('listen')}</span>
-      </button>
-    )
-  }
+export function ListenButton({ text, language, prominent }: Props) {
+  const { t } = useGroup()
+  const { speak, stop, speaking } = useSpeech()
+  const Icon = speaking ? Square : Volume2
 
   return (
     <button
       type="button"
-      className="voice-button"
+      className={prominent ? 'btn btn-primary' : 'btn btn-ghost'}
       aria-pressed={speaking}
-      onClick={speaking ? stop : () => speak(text, language)}
+      onClick={() => (speaking ? stop() : speak(text, language))}
     >
-      {speaking ? <Square aria-hidden="true" size={22} /> : <Volume2 aria-hidden="true" size={22} />}
+      <Icon aria-hidden="true" />
       <span>{speaking ? t('stop') : t('listen')}</span>
     </button>
   )

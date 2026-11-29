@@ -1,61 +1,66 @@
+import {
+  CalendarPlus,
+  CircleHelp,
+  HandHelping,
+  MessageCircle,
+  Shuffle,
+  ThumbsDown,
+  ThumbsUp,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { DraftResult, IntentKind } from '../../shared/api'
 import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
 import { localizedDecision } from '../lib/text'
 
-const KINDS: IntentKind[] = ['proposal', 'commitment', 'question', 'constraint', 'agree', 'object', 'change', 'chat']
+const KINDS: { kind: IntentKind; label: StringKey; icon: LucideIcon }[] = [
+  { kind: 'proposal', label: 'kindProposal', icon: CalendarPlus },
+  { kind: 'commitment', label: 'kindCommitment', icon: HandHelping },
+  { kind: 'change', label: 'kindChange', icon: Shuffle },
+  { kind: 'agree', label: 'kindAgree', icon: ThumbsUp },
+  { kind: 'object', label: 'kindObject', icon: ThumbsDown },
+  { kind: 'question', label: 'kindQuestion', icon: CircleHelp },
+  { kind: 'constraint', label: 'kindConstraint', icon: TriangleAlert },
+  { kind: 'chat', label: 'kindChat', icon: MessageCircle },
+]
 
-const KIND_LABELS: Record<IntentKind, StringKey> = {
-  proposal: 'kindProposal',
-  commitment: 'kindCommitment',
-  question: 'kindQuestion',
-  constraint: 'kindConstraint',
-  agree: 'kindAgree',
-  object: 'kindObject',
-  change: 'kindChange',
-  chat: 'kindChat',
+function toggled(list: string[], id: string): string[] {
+  return list.includes(id) ? list.filter((item) => item !== id) : [...list, id]
 }
 
-const NEEDS_TARGET: IntentKind[] = ['agree', 'object', 'change']
-const HAS_DEPENDENCIES: IntentKind[] = ['proposal', 'commitment']
-
 export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: () => void }) {
-  const { state, api, t, run, busy } = useGroup()
+  const { state, api, t, run, busy, error } = useGroup()
+  const { suggestion } = draft
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  const [text, setText] = useState(draft.suggestion.text)
-  const [kind, setKind] = useState<IntentKind>(draft.suggestion.kind)
-  const [affectedIds, setAffectedIds] = useState<string[]>(draft.suggestion.affectedMemberIds)
-  const [dependsOn, setDependsOn] = useState<string[]>(draft.suggestion.dependsOn)
-  const [targetId, setTargetId] = useState(draft.suggestion.targetDecisionId ?? '')
+  const [text, setText] = useState(suggestion.text)
+  const [kind, setKind] = useState<IntentKind>(suggestion.kind)
+  const [affected, setAffected] = useState(suggestion.affectedMemberIds)
+  const [dependsOn, setDependsOn] = useState(suggestion.dependsOn)
+  const [targetId, setTargetId] = useState(suggestion.targetDecisionId ?? '')
 
-  const openDecisions = state.decisions.filter((decision) => decision.status !== 'withdrawn')
-  const needsTarget = NEEDS_TARGET.includes(kind)
-  const showsDependencies = HAS_DEPENDENCIES.includes(kind)
-  const reopened = openDecisions.filter((decision) => decision.status === 'reopened')
-  const replaces = showsDependencies && reopened.length > 0
-  const replacing = replaces && reopened.some((decision) => decision.id === targetId)
-  const targets = needsTarget ? openDecisions : reopened
-  const canConfirm = text.trim().length > 0 && (!needsTarget || targetId !== '') && !busy
+  const active = state.decisions.filter((decision) => decision.status !== 'withdrawn')
+  const needsTarget = kind === 'agree' || kind === 'object' || kind === 'change'
+  const creates = kind === 'proposal' || kind === 'commitment'
+  const targets = needsTarget
+    ? active
+    : creates
+      ? active.filter((decision) => decision.status === 'reopened')
+      : []
+  const target = targets.find((decision) => decision.id === targetId)
+  const canConfirm = Boolean(text.trim()) && (!needsTarget || Boolean(target)) && !busy
+  const name = (id: string) => {
+    const decision = active.find((item) => item.id === id)
+    return decision ? localizedDecision(decision, state.me.language).text : ''
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
-    return () => {
-      if (dialog?.open) dialog.close()
-    }
+    return () => dialog?.close()
   }, [])
-
-  function decisionLabel(decisionId: string): string {
-    const decision = state.decisions.find((item) => item.id === decisionId)
-    if (!decision) return decisionId
-    return localizedDecision(decision, state.me.language).text
-  }
-
-  function toggle(list: string[], id: string, checked: boolean): string[] {
-    return checked ? [...list.filter((item) => item !== id), id] : list.filter((item) => item !== id)
-  }
 
   async function confirm() {
     if (!canConfirm) return
@@ -63,24 +68,22 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
       api.confirm(draft.message.id, {
         kind,
         text: text.trim(),
-        affectedMemberIds: showsDependencies ? affectedIds : [],
-        dependsOn: showsDependencies && !replacing ? dependsOn : [],
-        ...((needsTarget || replacing) && targetId ? { targetDecisionId: targetId } : {}),
+        affectedMemberIds: creates ? affected : [],
+        dependsOn: creates && !target ? dependsOn : [],
+        ...(target ? { targetDecisionId: target.id } : {}),
       }),
     )
     if (ok) onDone()
   }
 
   async function discard() {
-    if (busy) return
-    const ok = await run(() => api.discard(draft.message.id))
-    if (ok) onDone()
+    if (!busy && (await run(() => api.discard(draft.message.id)))) onDone()
   }
 
   return (
     <dialog
       ref={dialogRef}
-      className="voice-sheet"
+      className="sheet"
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault()
@@ -88,92 +91,128 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
       }}
     >
       <form
-        className="voice-sheet-form"
         onSubmit={(event) => {
           event.preventDefault()
           void confirm()
         }}
       >
-        <h2 id={titleId}>{t('confirmTitle')}</h2>
+        <header>
+          <h2 id={titleId}>{t('confirmTitle')}</h2>
+          <p className="muted">{t(suggestion.source === 'ai' ? 'aiSuggested' : 'manualHint')}</p>
+        </header>
 
         <textarea
-          className="voice-field voice-textarea"
+          className="field sheet-text"
           aria-label={t('messageText')}
+          rows={2}
+          maxLength={2000}
           value={text}
-          rows={4}
           onChange={(event) => setText(event.target.value)}
         />
 
-        <select
-          className="voice-field"
-          aria-label={t('messageKind')}
-          value={kind}
-          onChange={(event) => setKind(event.target.value as IntentKind)}
-        >
-          {KINDS.map((item) => (
-            <option key={item} value={item}>
-              {t(KIND_LABELS[item])}
-            </option>
-          ))}
-        </select>
-
-        {(needsTarget || replaces) && (
-          <label className="voice-field-group">
-            <span>{t(needsTarget ? 'whichDecision' : 'replacesDecision')}</span>
-            <select
-              className="voice-field"
-              required={needsTarget}
-              value={targets.some((decision) => decision.id === targetId) ? targetId : ''}
-              onChange={(event) => setTargetId(event.target.value)}
-            >
-              <option value="">{t(needsTarget ? 'chooseDecision' : 'newDecision')}</option>
-              {targets.map((decision) => (
-                <option key={decision.id} value={decision.id}>
-                  {decisionLabel(decision.id)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {showsDependencies && <fieldset className="voice-fieldset">
-          <legend>{t('affects')}</legend>
-          {state.members.map((member) => (
-            <label key={member.id} className="voice-check">
+        <fieldset className="kind-grid">
+          <legend className="sr-only">{t('messageKind')}</legend>
+          {KINDS.map(({ kind: value, label, icon: Icon }) => (
+            <label key={value} className={kind === value ? 'kind is-selected' : 'kind'}>
               <input
-                type="checkbox"
-                checked={affectedIds.includes(member.id)}
-                onChange={(event) => setAffectedIds(toggle(affectedIds, member.id, event.target.checked))}
+                type="radio"
+                name="kind"
+                className="sr-only"
+                checked={kind === value}
+                onChange={() => setKind(value)}
               />
-              <span>{member.name}</span>
+              <Icon aria-hidden="true" />
+              <span>{t(label)}</span>
             </label>
           ))}
-        </fieldset>}
+        </fieldset>
 
-        {showsDependencies && !replacing && openDecisions.length > 0 && (
-          <fieldset className="voice-fieldset">
-            <legend>{t('dependsOn')}</legend>
-            {openDecisions.map((decision) => (
-              <label key={decision.id} className="voice-check">
+        {targets.length > 0 && (
+          <fieldset className="choices">
+            <legend>{t(needsTarget ? 'whichDecision' : 'replacesDecision')}</legend>
+            {creates && (
+              <label className="choice">
+                <input
+                  type="radio"
+                  name="target"
+                  checked={!target}
+                  onChange={() => setTargetId('')}
+                />
+                <span>{t('newDecision')}</span>
+              </label>
+            )}
+            {targets.map((decision) => (
+              <label key={decision.id} className="choice">
+                <input
+                  type="radio"
+                  name="target"
+                  checked={targetId === decision.id}
+                  onChange={() => setTargetId(decision.id)}
+                />
+                <span>{name(decision.id)}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {needsTarget && targets.length === 0 && <p className="muted">{t('noDecisions')}</p>}
+
+        {creates && (
+          <fieldset className="pills">
+            <legend>{t('affects')}</legend>
+            {state.members.map((member) => (
+              <label
+                key={member.id}
+                className={affected.includes(member.id) ? 'pill is-selected' : 'pill'}
+              >
                 <input
                   type="checkbox"
-                  checked={dependsOn.includes(decision.id)}
-                  onChange={(event) => setDependsOn(toggle(dependsOn, decision.id, event.target.checked))}
+                  className="sr-only"
+                  checked={affected.includes(member.id)}
+                  onChange={() => setAffected(toggled(affected, member.id))}
                 />
-                <span>{decisionLabel(decision.id)}</span>
+                {member.name}
               </label>
             ))}
           </fieldset>
         )}
 
-        <div className="voice-actions">
-          <button type="button" className="voice-button" disabled={busy} onClick={() => void discard()}>
+        {creates && !target && active.length > 0 && (
+          <details open={dependsOn.length > 0}>
+            <summary>{t('dependsOn')}</summary>
+            <div className="choices">
+              {active.map((decision) => (
+                <label key={decision.id} className="choice">
+                  <input
+                    type="checkbox"
+                    checked={dependsOn.includes(decision.id)}
+                    onChange={() => setDependsOn(toggled(dependsOn, decision.id))}
+                  />
+                  <span>{name(decision.id)}</span>
+                </label>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
+
+        <footer className="sheet-actions">
+          <button
+            type="button"
+            className="btn btn-quiet"
+            disabled={busy}
+            onClick={() => void discard()}
+          >
             {t('discard')}
           </button>
-          <button type="submit" className="voice-button voice-primary" disabled={!canConfirm}>
+          <button type="submit" className="btn btn-primary" disabled={!canConfirm}>
             {t('confirm')}
           </button>
-        </div>
+        </footer>
       </form>
     </dialog>
   )
