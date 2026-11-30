@@ -16,7 +16,7 @@ pdfmetrics.registerFont(TTFont('DeckBold',FONT.replace('.ttf','-Bold.ttf')))
 W,H=960,540
 BG='#FAF7EF'; PANEL='#FFFFFF'; LINE='#D8DED4'; INK='#163E37'; MUTED='#4B625C'
 TEAL='#176E60'; CORAL='#AE482E'; SAGE='#E7F1E8'; SUN='#F3D88E'; SOFT='#FCEDE2'
-c=canvas.Canvas(str(OUT/'Common_Ground_Pitch_Deck.pdf'),pagesize=(W,H))
+c=canvas.Canvas(str(OUT/'Common_Ground_Pitch_Deck_v2.pdf'),pagesize=(W,H))
 c.setTitle('Common Ground | The current plan. Every voice included.')
 c.setAuthor('Common Ground team')
 c.setSubject('Problem and solution | Who it is for | What it depends on | Launch plan')
@@ -174,11 +174,10 @@ for i,(title,url,desc) in enumerate(sources[4:]):
 text(39,121,880,'Boundaries: 18–50 is our audience choice, not a verified Wispr demographic. NSS includes mixed age groups; adult and language-fit eligibility remain unmeasured. Team/participant counts are scenario places, not unique verified users. Tests do not establish impact or speech accuracy. Scenarios are illustrative. No exclusive feature or competitor-superiority claim is made.',10,MUTED,maxh=66)
 done()
 c.save()
-(OUT/'Common_Ground_Pitch_Deck_v2.pdf').write_bytes((OUT/'Common_Ground_Pitch_Deck.pdf').read_bytes())
 (OUT/'deck-layout.json').write_text(json.dumps(BOXES,indent=2))
 try:
  import pymupdf
- doc=pymupdf.open(OUT/'Common_Ground_Pitch_Deck.pdf')
+ doc=pymupdf.open(OUT/'Common_Ground_Pitch_Deck_v2.pdf')
  (OUT/'deck-text.txt').write_text('\n\n'.join(f'SLIDE {i+1}\n'+p.get_text() for i,p in enumerate(doc)))
 except ImportError:pass
-print('Built 12-page deck:',OUT/'Common_Ground_Pitch_Deck.pdf')
+print('Built 12-page deck:',OUT/'Common_Ground_Pitch_Deck_v2.pdf')

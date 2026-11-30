@@ -3,7 +3,7 @@
 - [Product launch video v2](Common_Ground_Launch_v2.mp4): 2:55, 1920×1080, 30 fps. Complete app captures with no cropping or zoom; local Kokoro af_heart narration.
 - [Video thumbnail](Common_Ground_Launch_v2_Thumbnail.jpg).
 - [YouTube description and credits](Common_Ground_Launch_v2_description.txt).
-- [Pitch deck v2](Common_Ground_Pitch_Deck_v2.pdf): 12 pages, selectable text, clickable primary sources. `Common_Ground_Pitch_Deck.pdf` is the same current deck.
+- [Pitch deck v2](Common_Ground_Pitch_Deck_v2.pdf): 12 pages, selectable text, clickable primary sources.
 - [Extracted deck text](deck-text.txt), for accessibility and review.
 
 ## Rebuild the deck
