@@ -89,6 +89,10 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
       <h1 id="home-title">{t('appName')}</h1>
       <p className="home-tagline">{t('tagline')}</p>
       {!mode ? <div className="home-actions">
+        <section className="home-start" aria-labelledby="home-start-title">
+          <h2 id="home-start-title">{t('startTitle')}</h2>
+          <p>{t('startBody')}</p>
+        </section>
         <button className="button button-primary button-large" onClick={tryDemo} disabled={busy}><Volume2 aria-hidden="true" />{t('tryDemo')}</button>
         <button className="button button-secondary button-large" onClick={() => setMode('create')}><Users aria-hidden="true" />{t('createGroup')}</button>
         <button className="button button-secondary button-large" onClick={() => setMode('join')}><LogIn aria-hidden="true" />{t('joinGroup')}</button>
@@ -104,6 +108,7 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
         </>}
         <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
         <label className="check-row"><input type="checkbox" checked={callOptIn} disabled={!phone.trim()} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>
+        {mode === 'create' && <p className="panel-note">{t('createVoiceNote')}</p>}
         <p className="panel-note">Call consent is optional and applies only to this group. Add a phone number to enable it. Real calls are not enabled yet.</p>
         <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
       </form>}

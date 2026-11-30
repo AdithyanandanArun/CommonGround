@@ -212,7 +212,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     if (!window.confirm(t('leaveConfirm'))) return
     await context.run(async () => { await group.api.leaveGroup(); removeSession(session.token); onLeave() })
   }
-  const panel = tab === 'decisions' ? <DecisionsPanel /> : tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'group-settings' ? <><GroupSettingsPanel onDeleted={() => { removeGroupSessions(session.groupId); onLeave() }} /><button className="button button-warn leave-button" disabled={busy} onClick={() => void leave()}><LogOut aria-hidden="true" />{t('leave')}</button></> : tab === 'settings' ? <SettingsPanel /> : null
+  const panel = tab === 'decisions' ? <DecisionsPanel /> : tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'group-settings' ? <><GroupSettingsPanel onDeleted={() => { removeGroupSessions(session.groupId); onLeave() }} onCreateGroup={() => setHomeMode('create')} /><button className="button button-warn leave-button" disabled={busy} onClick={() => void leave()}><LogOut aria-hidden="true" />{t('leave')}</button></> : tab === 'settings' ? <SettingsPanel /> : null
 
   const initials = (name: string) => name.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const groups = [...new Map(sessions.filter((item) => (item.profileId ?? item.memberId) === (session.profileId ?? session.memberId)).map((item) => [item.groupId, item.groupId === session.groupId ? session : item])).values()]
@@ -239,7 +239,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
           <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => openTab(id)}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label={t('inviteMembers')} title={t('inviteMembers')} onClick={() => setShowInvite(true)}><Plus size={18} /><span>{t('invite')}</span></button></nav>
           {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
           {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
-          {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <>{!visitLoading && <ListenLatest />}<MessageList /><Composer /></>}
+          {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <>{!visitLoading && <ListenLatest />}<MessageList /><Composer onCreateGroup={() => setHomeMode('create')} onOpenSettings={() => openTab('group-settings')} /></>}
 
         </main>
 

@@ -3,10 +3,19 @@ import { useEffect, useRef, useState } from 'react'
 import type { DraftResult } from '../../shared/api'
 import { samplePhrases } from '../../demo/family'
 import { useGroup } from '../lib/context'
+import { dictationReady } from '../lib/voiceSetup'
 import { AudioButton } from './AudioButton'
 import { ConfirmSheet } from './ConfirmSheet'
 import { useRecorder } from './useRecorder'
+import { VoiceSetup } from './VoiceSetup'
 import './voice.css'
+
+type Props = {
+  /** Opens the create-group form; demo people cannot hold keys, so the demo sends people here. */
+  onCreateGroup: () => void
+  /** Opens the Group settings tab, where the group's voice status and admin controls live. */
+  onOpenSettings: () => void
+}
 
 function formatSeconds(total: number): string {
   const minutes = Math.floor(total / 60)
@@ -14,7 +23,7 @@ function formatSeconds(total: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
-export function Composer() {
+export function Composer({ onCreateGroup, onOpenSettings }: Props) {
   const { state, api, t, run, busy } = useGroup()
   const recorder = useRecorder()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -36,7 +45,7 @@ export function Composer() {
 
   const starting = recorder.status === 'starting'
   const recording = recorder.status === 'recording'
-  const transcriptionReady = state.integrations.some((integration) => (integration.id === 'sarvam' || integration.id === 'wispr') && integration.ready)
+  const transcriptionReady = dictationReady(state)
   const hasText = text.trim().length > 0
   const canSend = !starting && !busy && !preparing && (hasText || (transcriptionReady && (recording || recordingClip !== undefined)))
 
@@ -95,7 +104,6 @@ export function Composer() {
 
       {recorder.error && <p className="voice-note" role="alert">{t(recorder.error)}</p>}
       {transcriptionReady && !preparing && <p className="recording-help">{t('recordingHint')}</p>}
-      {!transcriptionReady && <p className="recording-help">{t('recordingHelp')}</p>}
       {preparing && <p role="status" className="recording-help">{t(hasText ? 'preparingAudio' : 'transcribing')}</p>}
       {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 /></button></div>}
       <textarea
@@ -105,7 +113,15 @@ export function Composer() {
         placeholder={t('dictateHint')}
         rows={2}
         value={text}
+        aria-keyshortcuts="Control+Enter Meta+Enter"
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          // Typed fallback: Ctrl or Cmd+Enter sends, so keyboard users never need the mouse.
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canSend) {
+            event.preventDefault()
+            void send()
+          }
+        }}
       />
 
       {state.group.isDemo && samples.length > 0 && (
@@ -138,6 +154,9 @@ export function Composer() {
           <span>{t('send')}</span>
         </button>
       </div>
+
+      {/* Mic and typing stay primary; this prompt only adds the one action that turns on spoken voice for the group. */}
+      {!transcriptionReady && <VoiceSetup variant="composer" onCreateGroup={onCreateGroup} onOpenSettings={onOpenSettings} />}
 
       {draft && <ConfirmSheet draft={draft} onDone={finish} />}
     </section>

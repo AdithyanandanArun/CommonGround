@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Save, Trash2 } from 'lucide-react'
 import { useGroup } from '../lib/context'
+import { VoiceSetup } from '../voice/VoiceSetup'
 
-export function GroupSettingsPanel({ onDeleted }: { onDeleted: () => void }) {
+export function GroupSettingsPanel({ onDeleted, onCreateGroup }: { onDeleted: () => void; onCreateGroup: () => void }) {
   const { state, api, run, busy, t } = useGroup()
   const [phone, setPhone] = useState(state.me.phone ?? '')
   const [consent, setConsent] = useState(state.me.callOpptIn)
@@ -24,6 +25,7 @@ export function GroupSettingsPanel({ onDeleted }: { onDeleted: () => void }) {
   }
   return <section className="panel-root panel-group-settings">
     <h2>{t('groupSettings')}</h2><p className="panel-note">{state.group.name}</p>
+    <VoiceSetup variant="settings" onCreateGroup={onCreateGroup} />
     <form className="panel-section" onSubmit={save}>
       <h3>{t('callPreferences')}</h3>
       <label className="panel-field">{t('phoneOptional')}<input className="panel-input" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>

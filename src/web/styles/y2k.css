@@ -169,6 +169,9 @@ select { appearance: none; padding-right: 32px !important; background-image: url
 .home-card .brand-mark { color: #72519c; }
 .home-card h1 { color: #35234c; font-weight: 900; font-style: italic; letter-spacing: -.06em; }
 .home-tagline { color: #806a8f; font-size: 18px; }
+.home-start { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--blue-soft); color: var(--muted); }
+.home-start h2 { margin: 0; font-size: 16px; color: var(--ink); }
+.home-start p { margin: 0; font-size: 15px; line-height: 1.45; }
 .home-card .entry-form input, .home-card .entry-form select { color: #352443; background-color: #fff; border-color: #c5afd8; }
 .home-card .button { font-size: 16px; }
 .identity-note { color: #695080; background: #f0e7fa; border-color: #d3bce5; }

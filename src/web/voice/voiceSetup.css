@@ -1,0 +1,25 @@
+/* Voice setup: the composer prompt and the Group settings section. Uses the y2k.css tokens so light and dark stay in step. */
+.voice-setup { min-width: 0; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.voice-setup h3 { margin: 0; font-size: 1rem; line-height: 1.3; color: var(--ink); }
+.voice-setup p { margin: 0; }
+.voice-setup.is-compact { padding: 12px 14px; gap: 8px; }
+.voice-setup .panel-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.voice-setup-form { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px; }
+.voice-setup-field { min-width: 0; display: grid; gap: 6px; grid-column: 1 / -1; }
+.voice-setup-field > span { font-weight: 700; }
+.voice-setup-input {
+  width: 100%; min-width: 0; min-height: var(--tap); padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px;
+}
+.voice-setup-input::placeholder { color: var(--muted); }
+.voice-setup-note { grid-column: 1 / -1; font-size: .88rem; }
+.voice-setup-save { grid-column: 2; }
+
+.voice-setup-confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--red); border-radius: 8px; background: var(--red-soft); color: var(--ink); }
+.voice-setup-confirm p { margin: 0; }
+
+@media (max-width: 760px) {
+  .voice-setup-form { grid-template-columns: minmax(0, 1fr); }
+  .voice-setup-save { grid-column: 1; }
+}

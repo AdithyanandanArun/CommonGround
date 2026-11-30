@@ -15,6 +15,8 @@ import type {
   JoinBody,
   Session,
   UpdateMeBody,
+  VoiceSettingsBody,
+  VoiceSettingsResult,
 } from '../../shared/api'
 
 export class ApiError extends Error {
@@ -76,6 +78,8 @@ export function createApi(token: string) {
     joinWithProfile: (inviteCode: string) => call<Session>('POST', '/join-with-profile', { inviteCode }),
     speech: (text: string, language: Language, rate: number, signal?: AbortSignal) => request<SpeechAudio>('POST', '/speech', { text, language, rate }, token, signal),
     state: () => call<GroupState>('GET', '/state'),
+    // Empty string removes the group's Sarvam key. The key is sent once and never stored in the browser.
+    saveVoiceSettings: (sarvamApiKey: string) => call<VoiceSettingsResult>('PUT', '/voice-settings', { sarvamApiKey } satisfies VoiceSettingsBody),
     draft: (body: DraftBody) => call<DraftResult>('POST', '/messages', body),
     confirm: (id: string, body: ConfirmBody) => call('POST', `/messages/${id}/confirm`, body),
     discard: (id: string) => call('DELETE', `/messages/${id}`),
