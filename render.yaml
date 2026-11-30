@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: common-ground-judges
+    runtime: docker
+    branch: feature/in-app-voice
+    region: singapore
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: common-ground-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /app/data
+      - key: PUBLIC_SIGNUP
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: SUPABASE_URL
+        value: https://zqfwbgjgovdihngnkwtf.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: GROUP_KEYS_ENCRYPTION_KEY
+        generateValue: true
+      - key: SUPABASE_SMS_ENABLED
+        value: "false"

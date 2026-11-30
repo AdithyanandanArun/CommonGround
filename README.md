@@ -23,6 +23,36 @@ docker compose up --build
 
 Open http://localhost:3000.
 
+### Public judge access
+
+For a hosted rollout, deploy the Docker app over HTTPS with a separate,
+persistent `DATA_DIR` volume for public groups. Set `PUBLIC_SIGNUP=true`, `SUPABASE_URL`, and
+`SUPABASE_PUBLISHABLE_KEY` for a dedicated Supabase project. Generate a
+`GROUP_KEYS_ENCRYPTION_KEY` with `openssl rand -base64 32` and keep it in the
+host's secret settings. The app uses it to encrypt group credentials and needs
+the same key after a redeploy or restore. Configure custom SMTP and set the
+Supabase email sign-in template to send the `{{ .Token }}`
+code. Set `SUPABASE_SMS_ENABLED=true` only after enabling and testing a
+Supabase SMS provider. Anyone with a verified address or enabled mobile number
+can sign up. Group invitation links are still used to join someone else's group.
+
+Judges can explore the sample family, chat, and follow the decision flow without
+provider keys. Group admins can add their own **Sarvam** key for transcription and
+spoken replies, a **Wispr API** key for optional transcription, or **OpenRouter**
+or **Anthropic** credentials for AI interpretation and translation under
+**Settings → Connections**. Public mode uses group-supplied credentials for
+these optional features. The Wispr Flow app can also enter text without an API key.
+The public rollout uses simulated calls, and live Vobiz remains available in
+private deployments.
+
+For Render, import the repository's `render.yaml` Blueprint from
+`feature/in-app-voice`. It uses a paid web service and a persistent disk. The
+Blueprint supplies the Common Ground project URL and generates the credential
+encryption key. Enter the Supabase publishable key when prompted. After custom
+SMTP is configured, verify sign-in from an email address outside the Supabase
+organization. Enable `SUPABASE_SMS_ENABLED` after configuring the SMS provider
+and checking delivery to a real test number.
+
 ## Try the demo
 
 1. Choose **Try the demo family**. It opens the hospital conversation as Meera, in English.
@@ -160,9 +190,7 @@ using a synthetic test clip. Real microphone speech and native-language quality 
 - With a Sarvam key, playback uses generated audio. Without one, device voices vary
   by language. Browsers may block autoplay, so there is always a Listen button.
 - Visit snapshots are stored on this browser, per profile and group, not synced across devices.
-- There are no passwords. Keep invite links private and use fictional data.
-- The team speech key stays in server environment configuration. Legacy group keys
-  remain unencrypted in SQLite; the ordinary settings screen no longer edits keys.
+- Keep group invite links private and use fictional data in judge demonstrations.
 
 ## What still needs to be done
 
@@ -188,8 +216,7 @@ using a synthetic test clip. Real microphone speech and native-language quality 
 
 ## Optional services
 
-Nothing here is required to start the app. The team configures keys on the server;
-group settings show service availability without credential fields.
+Nothing here is required to start the app or try the sample decision flow.
 
 | Service | Used for | Without it |
 |---|---|---|
@@ -198,7 +225,8 @@ group settings show service availability without credential fields.
 | Vobiz | Outbound calls and inbound dial-in objections | Simulated phone |
 
 Group admins can manage optional group credentials under **Settings → Connections**.
-The deployment's Sarvam and Anthropic environment keys take precedence over group keys.
+In private mode, the deployment's Sarvam and Anthropic environment keys take
+precedence over group keys.
 
 | Environment variable | Purpose | Default |
 |---|---|---|
