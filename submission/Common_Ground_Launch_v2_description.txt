@@ -1,0 +1,28 @@
+Common Ground — Every decision needs everyone’s voice | Product launch demo
+Track: Everyday Access for All
+
+A working voice-first group coordination prototype: review a spoken proposal, record explicit agreement, revise the current plan, and catch up on important changes.
+
+The video uses fictional demo accounts and synthetic demo speech through the app's recorder/transcription path. The call sequence is a labelled concept: current calls are simulated acknowledgement/objection; real outbound calls and free-form spoken proposals remain under development. Hosting is being handled separately by a teammate.
+
+Current app languages: English, Malayalam, Hindi and Tamil.
+Current AI: Sarvam transcription, translation, speech and contextual interpretation. Deterministic code tracks votes and plan versions.
+Engineering validation: 198 automated tests passed at d72409f. This is not a measured user-impact claim.
+
+Code: https://github.com/AdithyanandanArun/CommonGround
+
+Production: Brag (https://github.com/latent-spaces/brag), HyperFrames and local Kokoro-82M af_heart narration.
+Music: “Happy Beats / Business Moves Vol. 12” by Sascha Ende, ende.app, CC BY 4.0.
+Music source: https://ende.app/en
+License: https://creativecommons.org/licenses/by/4.0/
+
+Chapters
+00:00 The plan changed.
+00:11 Start with your group.
+00:30 Speak. Review. Send.
+00:47 Agreement becomes visible.
+01:03 Plans can change.
+01:22 Return to what matters now.
+01:39 Your language. Their language.
+01:59 The next step: a two-way call.
+02:31 Every decision needs everyone’s voice.
