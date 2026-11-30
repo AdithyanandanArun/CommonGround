@@ -1,36 +1,54 @@
 import { useState, type FormEvent } from 'react'
 import { LANGUAGES, type Language, type AuthResult, type Session } from '../../shared/api'
-import { languageNames } from '../i18n'
+import { languageNames, translator } from '../i18n'
 import { publicApi } from '../lib/api'
 
 export function AuthScreen({ identity, onDone, onBack }: { identity?: Session; onDone: (result: AuthResult) => void; onBack?: () => void }) {
+  const [recovery, setRecovery] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [created, setCreated] = useState<AuthResult | null>(null)
+  const [notice, setNotice] = useState('')
   const [register, setRegister] = useState(false)
   const [name, setName] = useState(identity?.name ?? '')
   const [language, setLanguage] = useState<Language>(identity?.language ?? 'en')
+  const t = translator(language)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('')
-    try { onDone(await publicApi.authenticate(register, { name: name.trim(), email: email.trim(), password, language }, register ? identity?.token : undefined)) }
+    try {
+      if (recovery) {
+        await publicApi.recover({email:email.trim(),password,recoveryCode:recoveryCode.trim()})
+        setRecovery(false); setPassword(''); setNotice(t('passwordUpdated'))
+      } else {
+        const result = await publicApi.authenticate(register,{name:name.trim(),email:email.trim(),password,language},register ? identity?.token : undefined)
+        if (result.recoveryCodes?.length) setCreated(result)
+        else onDone(result)
+      }
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not sign in') }
     finally { setBusy(false) }
   }
+  if (created) return <main className="home-shell"><section className="home-card"><h1>{t('saveRecoveryTitle')}</h1><p>{t('recoveryHelp')}</p><pre className="recovery-codes">{created.recoveryCodes?.join('\n')}</pre><button className="button button-primary" onClick={() => onDone(created)}>{t('codesSaved')}</button></section></main>
   return <main className="home-shell"><section className="home-card">
     <div className="brand-mark">Common Ground</div>
-    <h1>{register ? 'Create your account' : 'Welcome back'}</h1>
-    <p className="home-tagline">Keep your groups and plans together.</p>
+    <h1>{recovery ? t('resetPassword') : register ? t('createAccount') : t('welcomeBack')}</h1>
+    <p className="home-tagline">{t('accountTagline')}</p>
     <form className="entry-form" onSubmit={submit}>
-      {register && <label>Your name<input required maxLength={40} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></label>}
-      {register && <label>Preferred language<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>{LANGUAGES.map((language) => <option key={language} value={language}>{languageNames[language]}</option>)}</select></label>}
-      <label>Email<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <label>Password<input required type="password" minLength={8} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-      {register && <p className="panel-note">Use at least 8 characters. Accounts are stored on this local server; email verification and password recovery are not available yet.</p>}
-      {register && identity && <p className="panel-note">Your current profile and groups will be linked to this account.</p>}
-      <button className="button button-primary button-large" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Log in'}</button>
-      <button className="text-button" type="button" disabled={busy} onClick={() => { setRegister(!register); setError('') }}>{register ? 'Already have an account? Log in' : 'New here? Create an account'}</button>
-      {onBack && <button className="text-button" type="button" onClick={onBack}>Back</button>}
+      {register && !recovery && <label>{t('yourName')}<input required maxLength={40} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></label>}
+      {register && !recovery && <label>{t('preferredLanguage')}<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>{LANGUAGES.map((language) => <option key={language} value={language}>{languageNames[language]}</option>)}</select></label>}
+      <label>{t('email')}<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      {recovery && <label>{t('recoveryCode')}<input required autoComplete="off" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} /></label>}
+      <label>{recovery ? t('newPassword') : t('password')}<input required type="password" minLength={8} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+      {register && !recovery && <p className="panel-note">{t('localAccountHelp')}</p>}
+      {register && !recovery && identity && <p className="panel-note">{t('linkProfileHelp')}</p>}
+      <button className="button button-primary button-large" disabled={busy}>{busy ? t('pleaseWait') : recovery ? t('resetPassword') : register ? t('createAccount') : t('logIn')}</button>
+      <button className="text-button" type="button" disabled={busy} onClick={() => { setRegister(!register); setRecovery(false); setError('') }}>{register ? t('existingAccount') : t('newAccount')}</button>
+      {!register && <button className="text-button" type="button" disabled={busy} onClick={() => { setRecovery(!recovery); setError('') }}>{recovery ? t('backLogin') : t('forgotPassword')}</button>}
+      {notice && <p role="status">{notice}</p>}
+      {onBack && <button className="text-button" type="button" onClick={onBack}>{t('back')}</button>}
       {error && <p className="alert-banner" role="alert">{error}</p>}
     </form>
   </section></main>

@@ -28,6 +28,7 @@ import type { Decision } from '../engine/types'
 import {
   LANGUAGES,
   type ConfirmBody,
+  type SendResult,
   type DecisionView,
   type DraftResult,
   type GroupState,
@@ -55,6 +56,9 @@ export type ServiceOptions = {
   callDelayMs?: number
   now?: () => Date
   onChange?: (groupId: string) => void
+  testingMode?: boolean
+  allowLegacyAccess?: boolean
+  recordingRetentionDays?: number
   isOnline?: (memberId: string) => boolean
 }
 
@@ -85,7 +89,7 @@ export function createService(options: ServiceOptions) {
   const audioPath = (messageId: string) => join(audioDir, `${messageId}.wav`)
 
   function settingsOf(groupId: string) {
-    return { ...store.settings(groupId), ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}) }
+    return { ...(options.allowLegacyAccess === false ? {} : store.settings(groupId)), ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}) }
   }
 
   function vobizConfig(groupId: string) {
@@ -167,7 +171,7 @@ export function createService(options: ServiceOptions) {
           try { result[to] = await translateWithSarvam({ ...intelligence, text: native, from, to }) } catch { /* Missing translations stay explicit; never fake a translated voice. */ }
         }))
       }
-      if (Object.keys(result).length) { store.saveTranslations(text, result); changed(groupId) }
+      if (Object.keys(result).length && store.group(groupId)) { store.saveTranslations(text, result); changed(groupId) }
     }
     const task = translateText().finally(() => translationsPending.delete(key))
     translationsPending.set(key, task)
@@ -267,6 +271,7 @@ export function createService(options: ServiceOptions) {
     const result = transaction(db, () => {
       const value = action()
       deliver(groupId)
+      db.prepare('update groups set state_revision = state_revision + 1 where id = ?').run(groupId)
       return value
     })
     changed(groupId)
@@ -312,7 +317,7 @@ export function createService(options: ServiceOptions) {
     store.event(member.groupId, member.id, choice, { decisionId, version: current.number }, at)
   }
 
-  function applyConfirmation(member: MemberRow, message: MessageRow, body: ConfirmBody, at = stamp(), historicalMemberIds?: string[]): void {
+  function applyConfirmation(member: MemberRow, message: MessageRow, body: ConfirmBody, at = stamp(), historicalMemberIds?: string[], actionPosition?: number): string | undefined {
     const groupId = member.groupId
     const members = store.members(groupId)
     const memberIds = historicalMemberIds ?? members.map((entry) => entry.id)
@@ -378,14 +383,15 @@ export function createService(options: ServiceOptions) {
       decisionId = undefined
     }
 
-    store.postMessage(message.id, body.kind, body.text, decisionId)
-    store.markAnalyzed(message.id)
+    if (actionPosition === undefined) { store.postMessage(message.id, body.kind, body.text, decisionId); store.markAnalyzed(message.id) }
+    else store.linkAction(message.id, actionPosition, body.kind, body.text, decisionId)
     store.event(groupId, member.id, body.kind, { messageId: message.id, decisionId }, at)
+    return decisionId
   }
 
   function viewMessage(row: MessageRow): MessageView {
     const { groupId: _groupId, ...view } = row
-    return { ...view, translations: store.translations(row.text), responses: store.messageResponses(row.id) }
+    return { ...view, translations: store.translations(row.text), responses: store.messageResponses(row.id), actions: store.messageActions(row.id).map((action) => ({...action,translations:store.translations(action.text)})) }
   }
 
   function decisionViews(groupId: string): DecisionView[] {
@@ -411,6 +417,9 @@ export function createService(options: ServiceOptions) {
     const messages = store.messages(group.id, member.id)
     return {
       group,
+      revision: group.revision ?? 0,
+      formerMembers: store.formerMembers(group.id),
+      testingMode: Boolean(options.testingMode || group.isDemo),
       me: { ...me, online: true },
       members: store.members(group.id).map(({ phone, groupId: _id, ...entry }) => ({
         ...entry,
@@ -742,6 +751,64 @@ export function createService(options: ServiceOptions) {
       return pending
     },
 
+    async deleteAccount(profileId: string) {
+      const allGroups = db.prepare('select distinct group_id from members where profile_id = ?').all(profileId) as {group_id:string}[]
+      for (const {group_id} of allGroups) {
+        const member = store.inactiveMembership(profileId,group_id)!
+        if (store.group(group_id)?.creatorMemberId === member.id && !store.memberships(profileId).some((entry) => entry.groupId === group_id)) await this.deleteGroup(member)
+      }
+      for (const member of store.memberships(profileId)) {
+        if (store.group(member.groupId)?.creatorMemberId === member.id) await this.deleteGroup(member)
+        else this.leaveGroup(member)
+      }
+      const messages = db.prepare('select id from messages where member_id in (select id from members where profile_id = ?) and has_audio = 1').all(profileId) as {id:string}[]
+      for (const message of messages) await rm(audioPath(message.id),{force:true})
+      transaction(db, () => {
+        db.prepare('update messages set has_audio = 0 where member_id in (select id from members where profile_id = ?)').run(profileId)
+        db.prepare("delete from messages where status = 'draft' and member_id in (select id from members where profile_id = ?)").run(profileId)
+        db.prepare('delete from sessions where member_id in (select id from members where profile_id = ?)').run(profileId)
+        db.prepare("update members set name = 'Former member', phone = null, call_opt_in = 0 where profile_id = ?").run(profileId)
+        db.prepare('delete from account_sessions where account_id = ?').run(profileId)
+        db.prepare('delete from accounts where id = ?').run(profileId)
+      })
+      for (const {group_id} of allGroups) if (store.group(group_id)) changed(group_id)
+      summaries.clear()
+      speechCache.clear(); speechCacheBytes = 0
+    },
+    leaveGroup(member: MemberRow) {
+      commit(member.groupId, () => {
+        db.prepare('update members set active = 0, call_opt_in = 0 where id = ?').run(member.id)
+        db.prepare('delete from sessions where member_id = ?').run(member.id)
+        db.prepare("update calls set status = 'cancelled', step = 'done' where member_id = ? and status in ('queued', 'ringing', 'answered')").run(member.id)
+        const stored = loadDecisions(member.groupId)
+        const active = store.members(member.groupId).map((entry) => entry.id)
+        let decisions = stored.map((entry) => entry.decision)
+        for (const entry of stored) {
+          const decision = findDecision(decisions, entry.decision.id)
+          const version = currentVersion(decision)
+          if (decision.status === 'withdrawn' || !version.eligibleMemberIds.includes(member.id)) continue
+          if (decision.status !== 'agreed' || version.affectedMemberIds.includes(member.id)) decisions = reopen(decisions, decision.id, version.text, `${member.name} left the group`, stamp())
+        }
+        decisions = decisions.map((decision) => {
+          const original = stored.find((entry) => entry.decision.id === decision.id)!.decision
+          if (currentVersion(decision).number === currentVersion(original).number) return decision
+          const version = currentVersion(decision)
+          return { ...decision, versions: [...decision.versions.slice(0, -1), { ...version, eligibleMemberIds: active, affectedMemberIds: version.affectedMemberIds.filter((id) => active.includes(id)) }] }
+        })
+        for (const decision of decisions) if (decision !== stored.find((entry) => entry.decision.id === decision.id)?.decision) store.saveDecision(decision, stored.find((entry) => entry.decision.id === decision.id)?.languages.at(-1) ?? member.language)
+        store.event(member.groupId, member.id, 'left', {}, stamp())
+      })
+    },
+    visit(member: MemberRow) {
+      const row = db.prepare('select revision, snapshot from visit_snapshots where member_id = ?').get(member.id) as { revision: number; snapshot: string } | undefined
+      return row ? { revision: row.revision, snapshot: JSON.parse(row.snapshot) as PlanVisit } : { revision: -1, snapshot: null }
+    },
+    saveVisit(member: MemberRow, revision: number, snapshot: PlanVisit) {
+      const current = store.group(member.groupId)?.revision ?? 0
+      if (revision < 0 || revision > current) throw badRequest('Invalid visit revision')
+      db.prepare('insert into visit_snapshots values (?, ?, ?) on conflict(member_id) do update set revision = excluded.revision, snapshot = excluded.snapshot where excluded.revision >= visit_snapshots.revision').run(member.id, revision, JSON.stringify(snapshot))
+    },
+
     reconcileConversation(member: MemberRow) {
       const posted = store.messages(member.groupId, member.id).filter((entry) => entry.status === 'posted')
       const members = store.members(member.groupId)
@@ -773,9 +840,14 @@ export function createService(options: ServiceOptions) {
       return { repaired }
     },
 
-    respondToMessage(member: MemberRow, messageId: string, choice: 'agree' | 'object', expectedDecisionId?: string, version?: number) {
-      const message = store.message(messageId)
+    respondToMessage(member: MemberRow, messageId: string, choice: 'agree' | 'object', expectedDecisionId?: string, version?: number, actionIndex?: number) {
+      let message = store.message(messageId)
       if (!message || message.groupId !== member.groupId || message.status !== 'posted') throw notFound('Message not found')
+      if (actionIndex !== undefined) {
+        const action = store.messageActions(messageId)[actionIndex]
+        if (!action) throw badRequest('Unknown contribution')
+        message = {...message,...action}
+      }
       if (!['proposal', 'commitment', 'question', 'constraint', 'change'].includes(message.kind)) throw badRequest('This message does not ask for a plan response')
       if (message.decisionId) {
         const decision = ownDecision(member.groupId, message.decisionId)
@@ -790,10 +862,11 @@ export function createService(options: ServiceOptions) {
       }
     },
 
-    async sendAutomatically(member: MemberRow, messageId: string, text: string) {
+    async sendAutomatically(member: MemberRow, messageId: string, text: string, targets: Record<string, {decisionId:string;version:number}> = {}, asChat = false): Promise<SendResult> {
       const message = store.message(messageId)
       if (!message || message.groupId !== member.groupId || message.memberId !== member.id) throw notFound('Draft not found')
       if (message.status !== 'draft') throw conflict('This message was already sent')
+      const revision = store.group(member.groupId)?.revision
       const views = decisionViews(member.groupId)
       const language = detectTextLanguage(text, message.language)
       const input = {
@@ -802,21 +875,47 @@ export function createService(options: ServiceOptions) {
         recentMessages: store.messages(member.groupId, member.id).filter((entry) => entry.status === 'posted').slice(-20).map(({ memberId, text, kind, decisionId }) => ({ memberId, text, kind, decisionId })),
         decisions: views.map((view) => ({ id: view.id, text: currentVersion(view).text, translations: view.translations, status: view.status, affectedMemberIds: currentVersion(view).affectedMemberIds })),
       }
-      let suggestion = withReplacement(await interpret(input, settingsOf(member.groupId).anthropic_api_key, intelligence), views)
-      // Ambiguous agreement must never silently vote on an arbitrary decision.
-      if (['agree', 'object', 'change'].includes(suggestion.kind) && !suggestion.targetDecisionId) suggestion = { ...suggestion, kind: 'chat', affectedMemberIds: [], dependsOn: [] }
+      // Split only complete clauses with independently recognised, different intents.
+      // Original words and recording remain one message; derived actions never invent text.
+      const clauses = text.split(/(?<=[.!?।])\s+|;\s*|\s+(?=but\s+(?:I|we)\b)/iu).map((part) => part.trim()).filter(Boolean)
+      const classified = clauses.map((part) => interpretWithRules({...input,text:part}))
+      const split = clauses.length > 1 && clauses.length <= 5 && classified.every((entry) => entry.kind !== 'chat') && new Set(classified.map((entry) => entry.kind)).size > 1
+      const parts = split ? clauses : [text]
+      const suggestions = await Promise.all(parts.map(async (part) => withReplacement(await interpret({...input,text:part}, settingsOf(member.groupId).anthropic_api_key, intelligence), views)))
+      const clarification: NonNullable<SendResult['clarification']> = []
+      suggestions.forEach((suggestion, index) => {
+        const target = targets[String(index)]
+        if (target) {
+          const found = views.find((entry) => entry.id === target.decisionId)
+          if (!found || found.status === 'withdrawn' || currentVersion(found).number !== target.version) throw conflict('The plan changed. Choose the current arrangement again.')
+          if (!['agree','object','change'].includes(suggestion.kind)) throw badRequest('This message does not need a target')
+          suggestion.targetDecisionId = target.decisionId
+        }
+        if (['agree','object','change'].includes(suggestion.kind) && !suggestion.targetDecisionId) {
+          if (asChat) { suggestion.kind = 'chat'; suggestion.affectedMemberIds = []; suggestion.dependsOn = [] }
+          else clarification.push({index,text:parts[index]!,candidates:views.filter((entry) => entry.status !== 'withdrawn' && (suggestion.kind !== 'agree' || currentVersion(entry).eligibleMemberIds.includes(member.id))).map((entry) => ({id:entry.id,text:entry.translations[member.language] ?? currentVersion(entry).text,version:currentVersion(entry).number}))})
+        }
+      })
+      if (clarification.length) return {sent:false,clarification}
       commit(member.groupId, () => {
-        if (suggestion.targetDecisionId) {
+        if (store.group(member.groupId)?.revision !== revision) throw conflict('The conversation changed while preparing this message. Please send again.')
+        for (const suggestion of suggestions) if (suggestion.targetDecisionId) {
           const before = views.find((entry) => entry.id === suggestion.targetDecisionId)
           const current = decisionViews(member.groupId).find((entry) => entry.id === suggestion.targetDecisionId)
           if (!before || !current || currentVersion(before).number !== currentVersion(current).number || before.status !== current.status) throw conflict('The plan changed while preparing this message. Please send again.')
         }
-        const fresh = store.message(messageId)
-        if (fresh?.status !== 'draft') throw conflict('This message was already sent')
+        if (store.message(messageId)?.status !== 'draft') throw conflict('This message was already sent')
         db.prepare('update messages set language = ? where id = ?').run(language, message.id)
-        applyConfirmation(member, { ...message, language }, { ...suggestion, text })
+        if (!split) applyConfirmation(member, {...message,language}, {...suggestions[0]!,text})
+        else {
+          suggestions.forEach((suggestion,index) => applyConfirmation(member,{...message,language},{...suggestion,text:parts[index]!},stamp(),undefined,index))
+          store.postMessage(message.id,'chat',text,undefined)
+          store.markAnalyzed(message.id)
+        }
       })
-      translateLater(member.groupId, text, language)
+      translateLater(member.groupId,text,language)
+      for (const part of split ? parts : []) translateLater(member.groupId,part,language)
+      return {sent:true}
     },
 
     summary(member: MemberRow, previous?: PlanVisit) {
@@ -881,6 +980,13 @@ export function createService(options: ServiceOptions) {
           changed(membership.groupId)
         }
         return sessionFor(membership)
+      }
+      const left = existing && store.inactiveMembership(account.id, existing.id)
+      if (left) {
+        store.restoreMember(left.id)
+        store.updateMember({ ...left, name: account.name, language: account.language, phone: input.phone, callOpptIn: Boolean(input.phone && input.callOptIn) })
+        changed(existing.id)
+        return sessionFor(store.members(existing.id).find((entry) => entry.id === left.id)!)
       }
       if (existing && store.members(existing.id).length >= MAX_MEMBERS) throw conflict('This group is full')
       const result = transaction(db, () => {
@@ -1119,6 +1225,16 @@ export function createService(options: ServiceOptions) {
     },
 
     async cleanup(): Promise<void> {
+      const days = options.recordingRetentionDays ?? 30
+      if (days > 0) {
+        const cutoff = new Date(now().getTime() - days * 86400000).toISOString()
+        const expired = db.prepare('select id, group_id from messages where has_audio = 1 and created_at < ?').all(cutoff) as { id: string; group_id: string }[]
+        for (const message of expired) {
+          await rm(audioPath(message.id), { force: true })
+          db.prepare('update messages set has_audio = 0 where id = ?').run(message.id)
+          changed(message.group_id)
+        }
+      }
       const before = new Date(now().getTime() - 24 * 60 * 60 * 1000).toISOString()
       for (const groupId of store.expiredDemoGroups(before)) {
         for (const id of store.audioIds(groupId)) await rm(audioPath(id), { force: true })

@@ -13,7 +13,7 @@ export function DecisionCard({ decision }: { decision: DecisionView }) {
   const version = decision.versions.at(-1)
   const { text, language, translated, authorName } = currentDecisionText(decision, state.me.language, state)
   const confirmed = isPlanConfirmed(state, decision)
-  const name = (id: string) => state.members.find((member) => member.id === id)?.name ?? id
+  const name = (id: string) => [...state.members,...(state.formerMembers ?? [])].find((member) => member.id === id)?.name ?? id
   const votes = version?.votes ?? []
   const agreed = votes.filter((vote) => vote.choice === 'agree').map((vote) => vote.memberId)
   const objected = votes.filter((vote) => vote.choice === 'object').map((vote) => vote.memberId)
@@ -41,12 +41,12 @@ export function DecisionCard({ decision }: { decision: DecisionView }) {
       </div>}
     </div>
     {confirmed && decision.unacknowledged.includes(state.me.id) && version && <button className="text-button acknowledge-plan" disabled={busy} onClick={() => void run(() => api.acknowledge(decision.id, version.number))}><Headphones size={16} />{t('acknowledge')}</button>}
-    <details className="decision-more"><summary>Details & recordings</summary>
+    <details className="decision-more"><summary>{t('detailsRecordings')}</summary>
       <dl className="decision-metadata">
         <div><dt>{t('version')}</dt><dd>{version?.number ?? 1}</dd></div>
         {!!version?.affectedMemberIds.length && <div><dt>{t('affects')}</dt><dd>{version.affectedMemberIds.map(name).join(', ')}</dd></div>}
         {!!decision.dependsOn.length && <div><dt>{t('dependsOn')}</dt><dd>{decision.dependsOn.map((id) => { const item = state.decisions.find((entry) => entry.id === id); return item ? localizedDecision(item, state.me.language).text : '' }).join('; ')}</dd></div>}
-        {confirmed && <div><dt>Plan acknowledged by</dt><dd>{version?.acknowledgements.map((entry) => name(entry.memberId)).join(', ') || 'Nobody yet'}</dd></div>}
+        {confirmed && <div><dt>{t('acknowledgedBy')}</dt><dd>{version?.acknowledgements.map((entry) => name(entry.memberId)).join(', ') || t('nobodyYet')}</dd></div>}
       </dl>
       {recordings.length > 0 && <div className="decision-recordings">{recordings.map((message) => <AudioButton key={message.id} src={api.audioUrl(message.id)} label={`${name(message.memberId)}’s recording`} />)}</div>}
       <button className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? <ChevronUp /> : <ChevronDown />}{t('history')}</button>

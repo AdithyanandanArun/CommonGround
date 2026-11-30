@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { DraftResult, IntentKind } from '../../shared/api'
+import type { DraftResult, IntentKind, SendResult } from '../../shared/api'
 import type { StringKey } from '../i18n/en'
 import { useGroup } from '../lib/context'
 import { localizedDecision } from '../lib/text'
@@ -24,6 +24,8 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
   const { state, api, t, run, busy } = useGroup()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const [clarification, setClarification] = useState<SendResult['clarification']>()
+  const [replyTargets, setTargets] = useState<Record<string,{decisionId:string;version:number}>>({})
   const [manual, setManual] = useState(false)
   const [text, setText] = useState(draft.suggestion.text)
   const [kind, setKind] = useState<IntentKind>(draft.suggestion.kind)
@@ -60,15 +62,21 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
 
   async function confirm() {
     if (!canConfirm) return
-    const ok = await run(() => !manual ? api.sendAutomatically(draft.message.id, text.trim()) :
-      api.confirm(draft.message.id, {
-        kind,
-        text: text.trim(),
-        affectedMemberIds: showsDependencies ? affectedIds : [],
-        dependsOn: showsDependencies && !replacing ? dependsOn : [],
-        ...((needsTarget || replacing) && targetId ? { targetDecisionId: targetId } : {}),
-      }),
-    )
+    let sent = false
+    const ok = await run(async () => {
+      if (!manual) {
+        const result = await api.sendAutomatically(draft.message.id,text.trim(),replyTargets)
+        sent = result.sent
+        setClarification(result.clarification)
+      } else {
+        await api.confirm(draft.message.id,{kind,text:text.trim(),affectedMemberIds:showsDependencies ? affectedIds : [],dependsOn:showsDependencies && !replacing ? dependsOn : [],...((needsTarget || replacing) && targetId ? {targetDecisionId:targetId} : {})})
+        sent = true
+      }
+    })
+    if (ok && sent) onDone()
+  }
+  async function sendAsChat() {
+    const ok = await run(() => api.sendAutomatically(draft.message.id,text.trim(),{},true))
     if (ok) onDone()
   }
 
@@ -102,12 +110,13 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
           aria-label={t('messageText')}
           value={text}
           rows={4}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => { setText(event.target.value); setClarification(undefined); setTargets({}) }}
         />
 
-        <p className="voice-note">Review your words and send. The conversation context determines plans, changes and replies automatically.</p>
-        <details className="interpretation-options"><summary>Adjust interpretation (optional)</summary>
-        <label className="voice-check"><input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />Use manual controls</label>
+        {clarification && <section className="panel-section" aria-live="polite"><h3>{t('clarifyReply')}</h3>{clarification.map((item) => <label className="panel-field" key={item.index}>{item.text}<select className="voice-field" value={replyTargets[String(item.index)]?.decisionId ?? ''} onChange={(event) => { const candidate = item.candidates.find((entry) => entry.id === event.target.value); setTargets((current) => ({...current,[item.index]:{decisionId:candidate?.id ?? '',version:candidate?.version ?? 0}})) }}><option value="">{t('chooseDecision')}</option>{item.candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.text}</option>)}</select></label>)}<button type="button" className="text-button" onClick={() => void sendAsChat()}>{t('sendAsChat')}</button></section>}
+        <p className="voice-note">{t('reviewWords')}</p>
+        <details className="interpretation-options"><summary>{t('adjustInterpretation')}</summary>
+        <label className="voice-check"><input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />{t('manualControls')}</label>
         {manual && <>
         <select
           className="voice-field"

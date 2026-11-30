@@ -22,10 +22,13 @@ export function attributedText(text: string, language: Language, name?: string):
     .replace(/^I\b/i, name)
 }
 
-export function currentDecisionText(decision: DecisionView, language: Language, state: { messages: import('../../shared/api').MessageView[]; members: { id: string; name: string }[] }) {
+export function currentDecisionText(decision: DecisionView, language: Language, state: { messages: import('../../shared/api').MessageView[]; members: { id: string; name: string }[]; formerMembers?: {id:string;name:string}[] }) {
   const localized = localizedDecision(decision, language)
-  const source = [...state.messages].reverse().find((message) => message.status === 'posted' && ['proposal', 'commitment'].includes(message.kind) && (message.decisionId === decision.id || decision.messageIds.includes(message.id)) && message.text === decision.versions.at(-1)?.text)
+  const source = [...state.messages].reverse().find((message) => message.status === 'posted' && (
+    ['proposal', 'commitment'].includes(message.kind) && (message.decisionId === decision.id || decision.messageIds.includes(message.id)) && message.text === decision.versions.at(-1)?.text
+    || message.actions?.some((action) => action.decisionId === decision.id && ['proposal','commitment'].includes(action.kind) && action.text === decision.versions.at(-1)?.text)
+  ))
   const authorId = source?.memberId ?? (decision.versions.at(-1)?.number === 1 ? decision.authorId : undefined)
-  const name = state.members.find((member) => member.id === authorId)?.name
+  const name = [...state.members,...(state.formerMembers ?? [])].find((member) => member.id === authorId)?.name
   return { ...localized, text: attributedText(localized.text, localized.language, name), authorName: name }
 }

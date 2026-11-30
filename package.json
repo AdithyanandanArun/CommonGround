@@ -15,7 +15,9 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "data:backup": "node scripts/data.mjs backup",
+    "data:restore": "node scripts/data.mjs restore"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

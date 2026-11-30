@@ -166,7 +166,7 @@ export async function interpret(input: InterpretInput, apiKey?: string, sarvam?:
       if (suggestion) {
         if (suggestion.kind === 'question' && rules.kind === 'proposal') return rules
         if (suggestion.kind === 'chat' && ['proposal', 'commitment', 'constraint'].includes(rules.kind)) return rules
-        if (rules.kind === 'agree' && rules.targetDecisionId && (suggestion.kind === 'chat' || suggestion.kind === 'agree' && !suggestion.targetDecisionId)) return rules
+        if (rules.kind === 'agree' && (suggestion.kind === 'chat' || suggestion.kind === 'agree' && !suggestion.targetDecisionId)) return rules
         return suggestion
       }
     } catch { /* Preserve a usable no-key / service-failure fallback. */ }

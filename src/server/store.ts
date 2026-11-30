@@ -11,7 +11,7 @@ import type {
   Translations,
 } from '../shared/api'
 
-export type GroupRow = { id: string; name: string; inviteCode: string; isDemo: boolean; creatorMemberId?: string }
+export type GroupRow = { id: string; name: string; inviteCode: string; isDemo: boolean; revision?: number; creatorMemberId?: string }
 
 export type MemberRow = {
   id: string
@@ -69,6 +69,7 @@ export function createStore(db: DatabaseSync) {
     name: row.name,
     inviteCode: row.invite_code,
     isDemo: Boolean(row.is_demo),
+    revision: row.state_revision ?? 0,
     creatorMemberId: row.creator_member_id ?? undefined,
   })
 
@@ -170,7 +171,10 @@ export function createStore(db: DatabaseSync) {
 
     deleteGroup: (id: string) => {
       run('delete from events where group_id = ?', id)
-      return run('delete from groups where id = ?', id)
+      const result = run('delete from groups where id = ?', id)
+      // Translations are shared by exact text; retain only content still referenced.
+      run('delete from translations where text not in (select text from messages union select text from message_actions union select text from decision_versions)')
+      return result
     },
 
     createMember(member: Omit<MemberRow, 'id' | 'profileId'> & { profileId?: string }, at: string): MemberRow {
@@ -202,30 +206,34 @@ export function createStore(db: DatabaseSync) {
       ),
 
     members: (groupId: string) =>
-      all('select * from members where group_id = ? order by created_at, rowid', groupId).map(
+      all('select * from members where group_id = ? and active = 1 order by created_at, rowid', groupId).map(
         toMember,
       ),
 
     membersAt: (groupId: string, at: string) => all('select * from members where group_id = ? and created_at <= ? order by created_at, rowid', groupId, at).map(toMember),
     memberships: (profileId: string) =>
-      all('select * from members where profile_id = ? order by created_at, rowid', profileId).map(toMember),
+      all('select * from members where profile_id = ? and active = 1 order by created_at, rowid', profileId).map(toMember),
 
+    inactiveMembership: (profileId: string, groupId: string) => { const row = get('select * from members where profile_id = ? and group_id = ? order by created_at limit 1', profileId, groupId); return row && toMember(row) },
+    restoreMember: (id: string) => run('update members set active = 1 where id = ?', id),
+    formerMembers: (groupId: string) => all('select id, name from members where group_id = ? and active = 0', groupId).map((row) => ({ id: row.id as string, name: row.name as string })),
     contacts: (profileId: string) =>
       all(`select distinct other.* from members other
         join members mine on mine.group_id = other.group_id
-        where mine.profile_id = ? and other.profile_id != ?
+        where mine.profile_id = ? and other.profile_id != ? and mine.active = 1 and other.active = 1
         order by other.name`, profileId, profileId).map(toMember),
 
     createSession(memberId: string): string {
       const token = randomBytes(32).toString('base64url')
-      run('insert into sessions values (?, ?)', hash(token), memberId)
+      const account = get('select a.token_hash from account_sessions a join members m on m.profile_id = a.account_id where m.id = ? and a.expires_at > ? order by a.expires_at desc limit 1',memberId,Date.now())
+      run('insert into sessions (token_hash, member_id, account_hash) values (?, ?, ?)',hash(token),memberId,account?.token_hash as string ?? null)
       return token
     },
 
     memberByToken(token: string): MemberRow | undefined {
       const row = get(
-        'select m.* from sessions s join members m on m.id = s.member_id where s.token_hash = ?',
-        hash(token),
+        'select m.* from sessions s join members m on m.id = s.member_id where s.token_hash = ? and m.active = 1 and ((s.account_hash is null and not exists (select 1 from accounts a where a.id = m.profile_id)) or exists (select 1 from account_sessions a where a.token_hash = s.account_hash and a.expires_at > ?))',
+        hash(token), Date.now(),
       )
       return row && toMember(row)
     },
@@ -258,6 +266,8 @@ export function createStore(db: DatabaseSync) {
     respondToMessage: (messageId: string, memberId: string, choice: 'agree' | 'object', at: string) => run('insert into message_responses values (?, ?, ?, ?) on conflict(message_id, member_id) do update set choice = excluded.choice, created_at = excluded.created_at', messageId, memberId, choice, at),
     markAnalyzed: (messageId: string) => run("insert into message_analysis values (?, 'conversation-v2') on conflict(message_id) do update set revision = excluded.revision", messageId),
     needsAnalysis: (messageId: string) => !get("select message_id from message_analysis where message_id = ? and revision = 'conversation-v2'", messageId),
+    messageActions: (id: string) => all('select kind, text, decision_id from message_actions where message_id = ? order by position', id).map((row) => ({ kind: row.kind as IntentKind, text: row.text as string, decisionId: row.decision_id as string | undefined })),
+    linkAction: (id: string, position: number, kind: IntentKind, text: string, decisionId?: string) => run('insert into message_actions values (?, ?, ?, ?, ?)', id, position, kind, text, decisionId ?? null),
     deleteMessage: (id: string) => run('delete from messages where id = ?', id),
 
     message(id: string): MessageRow | undefined {
@@ -276,7 +286,8 @@ export function createStore(db: DatabaseSync) {
 
     decisionMessages: (groupId: string) =>
       all(
-        "select id, decision_id from messages where group_id = ? and status = 'posted' and decision_id is not null order by rowid",
+        "select id, decision_id from messages where group_id = ? and status = 'posted' and decision_id is not null union select m.id, a.decision_id from message_actions a join messages m on a.message_id = m.id where m.group_id = ? and a.decision_id is not null",
+        groupId,
         groupId,
       ).map((row) => ({ id: row.id as string, decisionId: row.decision_id as string })),
 

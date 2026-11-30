@@ -22,6 +22,19 @@ create index if not exists members_group on members(group_id);
 create table if not exists sessions (
   token_hash text primary key, member_id text not null references members(id) on delete cascade
 );
+create table if not exists visit_snapshots (
+ member_id text primary key references members(id) on delete cascade,
+ revision integer not null, snapshot text not null
+);
+create table if not exists account_recovery (
+ account_id text not null references accounts(id) on delete cascade,
+ code_hash text primary key
+);
+create table if not exists message_actions (
+ message_id text not null references messages(id) on delete cascade,
+ position integer not null, kind text not null, text text not null, decision_id text,
+ primary key (message_id, position)
+);
 create table if not exists read_receipts (
   member_id text primary key references members(id) on delete cascade,
   message_rowid integer not null default 0
@@ -98,6 +111,10 @@ export function openDatabase(path: string): DatabaseSync {
   }
   const accountColumns = db.prepare('pragma table_info(accounts)').all() as { name: string }[]
   if (!accountColumns.some((column) => column.name === 'language')) db.exec("alter table accounts add column language text not null default 'en'")
+  if (!columns.some((column) => column.name === 'active')) db.exec('alter table members add column active integer not null default 1')
+  if (!groupColumns.some((column) => column.name === 'state_revision')) db.exec('alter table groups add column state_revision integer not null default 0')
+  const sessionColumns = db.prepare('pragma table_info(sessions)').all() as { name: string }[]
+  if (!sessionColumns.some((column) => column.name === 'account_hash')) db.exec('alter table sessions add column account_hash text')
   db.exec('create index if not exists members_profile on members(profile_id)')
   db.exec('create table if not exists schema_migrations (id text primary key)')
   if (!db.prepare('select id from schema_migrations where id = ?').get('english_member_preferences_v1')) {

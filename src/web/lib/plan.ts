@@ -34,7 +34,7 @@ export function buildPlan(state: GroupState, previous?: PlanVisit) {
       const localized = localizedDecision(decision, language)
       const proposal = [...state.messages].reverse().find((message) => message.status === 'posted' && (message.decisionId === decision.id || decision.messageIds.includes(message.id)) && (message.kind === 'proposal' || message.kind === 'commitment') && message.text === decision.versions.at(-1)?.text)
       const authorId = proposal?.memberId ?? (decision.versions.at(-1)?.number === 1 ? decision.authorId : undefined)
-      const author = state.members.find((member) => member.id === authorId)?.name
+      const author = [...state.members,...(state.formerMembers ?? [])].find((member) => member.id === authorId)?.name
       // Attribute first-person commitments; do not invent a reason, date, or assignee.
       const text = decision.status === 'reopened' || decision.status === 'agreed' && !isPlanConfirmed(state, decision) ? `${decisionTopic(decision, t)}: ${t('needsNewPlan')}` : `${author ? `${author}: ` : ''}${localized.text}`
       return { id: decision.id, text }

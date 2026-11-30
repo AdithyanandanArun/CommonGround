@@ -15,7 +15,7 @@ export function ListenLatest() {
   const requestedFull = useRef(false)
   const [full, setFull] = useState(false)
   const summaryPrevious = full ? undefined : previous
-  const signature = JSON.stringify({ language: state.me.language, members: state.members.map(({ id, name }) => ({ id, name })), messages: state.messages.filter((message) => message.status === 'posted').map(({ id, text, kind, decisionId, responses, translations }) => ({ id, text, kind, decisionId, responses, translated: translations[state.me.language] })), decisions: state.decisions.map(({ id, status, versions, dependsOn, translations }) => ({ id, status, translated: translations[state.me.language], version: versions.at(-1)?.number, votes: versions.at(-1)?.votes, dependsOn })), previous: summaryPrevious })
+  const signature = JSON.stringify({ language: state.me.language, formerMembers:state.formerMembers, members: state.members.map(({ id, name }) => ({ id, name })), messages: state.messages.filter((message) => message.status === 'posted').map(({ id, text, kind, decisionId, responses, translations }) => ({ id, text, kind, decisionId, responses, translated: translations[state.me.language] })), decisions: state.decisions.map(({ id, status, versions, dependsOn, translations }) => ({ id, status, translated: translations[state.me.language], version: versions.at(-1)?.number, votes: versions.at(-1)?.votes, dependsOn })), previous: summaryPrevious })
   useEffect(() => {
     const controller = new AbortController()
     setPreparingSummary(true)
@@ -51,11 +51,11 @@ export function ListenLatest() {
   }, [full, ready, signature])
 
   return <section className="listen-latest plan-recap" aria-label={t(previous ? 'missedUpdates' : 'hearPlan')}>
-    <div className="plan-recap-copy"><strong>{full || !previous ? 'Conversation summary' : t('missedUpdates')}</strong>
+    <div className="plan-recap-copy"><strong>{full || !previous ? t('conversationSummary') : t('missedUpdates')}</strong>
       <p className="plan-narrative">{parts.map((part, index) => <span key={index} lang={part.language}>{part.text} </span>)}</p>
       {previous && <button className="text-button full-plan-button" onClick={() => { requestedFull.current = true; setFull(true); if (full && ready) { requestedFull.current = false; speech.speakParts(parts) } }} disabled={!speech.available}>{t('hearFullPlan')}</button>}
-      {preparingSummary && <p role="status">Preparing conversation summary…</p>}
-      {summary?.ready === false && <p role="status">Waiting for the translated plan…</p>}
+      {preparingSummary && <p role="status">{t('preparingSummary')}</p>}
+      {summary?.ready === false && <p role="status">{t('waitingTranslation')}</p>}
       {speech.loading && <p className="playback-status" role="status">{t('generatingAudio')}</p>}
       {(!speech.available || speech.error) && <p role="status" className="speech-note">{t(!speech.available ? 'voiceUnavailable' : speech.error ?? 'speechFailed')}</p>}
     </div>

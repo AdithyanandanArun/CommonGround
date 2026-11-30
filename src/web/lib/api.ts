@@ -1,6 +1,7 @@
 import type { PlanVisit } from './plan'
 import type {
   ConversationSummary,
+  SendResult,
   InboxEntry,
   AuthResult,
   AddMemberBody,
@@ -44,6 +45,10 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
 
 export const publicApi = {
   authenticate: (register: boolean, body: { name: string; email: string; password: string; language?: Language }, profileToken?: string) => request<AuthResult>('POST', `/auth/${register ? 'register' : 'login'}`, body, profileToken),
+  recover: (body: {email:string;password:string;recoveryCode:string}) => request('POST', '/auth/recover', body),
+  recoveryCodes: (token:string,password:string) => request<{recoveryCodes:string[]}>('POST', '/account/recovery-codes', {password},token),
+  deleteAccount: (token:string,password:string) => request('DELETE', '/account', {password},token),
+  exportAccount: (token:string) => request<unknown>('GET', '/account/export', undefined,token),
   accountMe: (token: string) => request<Omit<AuthResult, 'token'>>('GET', '/auth/me', undefined, token),
   logout: (token: string) => request('POST', '/auth/logout', {}, token),
   accountGroup: (token: string, body: { groupName?: string; inviteCode?: string; phone?: string; callOptIn?: boolean }) => request<Session>('POST', '/account/groups', body, token),
@@ -60,12 +65,12 @@ export function createApi(token: string) {
 
   return {
     reconcileConversation: () => call<{ repaired: number }>('POST', '/conversation/reconcile', {}),
-    respondToMessage: (id: string, choice: 'agree' | 'object', decisionId?: string, version?: number) => call('POST', `/messages/${id}/respond`, { choice, decisionId, version }),
+    respondToMessage: (id: string, choice: 'agree' | 'object', decisionId?: string, version?: number, actionIndex?: number) => call('POST', `/messages/${id}/respond`, { choice, decisionId, version, actionIndex }),
     inbox: () => call<{ groups: InboxEntry[] }>('GET', '/inbox'),
     markRead: (messageId: string) => call('POST', '/read', { messageId }),
     summary: (previous?: PlanVisit, signal?: AbortSignal) => request<ConversationSummary>('POST', '/summary', { previous }, token, signal),
     refreshTranslations: () => call('POST', '/translations/refresh', {}),
-    sendAutomatically: (id: string, text: string) => call('POST', `/messages/${id}/send`, { text }),
+    sendAutomatically: (id: string, text: string, targets?: Record<string,{decisionId:string;version:number}>, asChat?: boolean) => call<SendResult>('POST', `/messages/${id}/send`, { text, targets, asChat }),
     callMember: (memberId: string) => call('POST', `/members/${memberId}/call`, {}),
     createGroup: (groupName: string) => call<Session>('POST', '/groups', { groupName }),
     joinWithProfile: (inviteCode: string) => call<Session>('POST', '/join-with-profile', { inviteCode }),
@@ -80,6 +85,8 @@ export function createApi(token: string) {
       call('POST', `/decisions/${id}/acknowledge`, { version }),
     withdraw: (id: string, reason: string) => call('POST', `/decisions/${id}/withdraw`, { reason }),
     addMember: (body: AddMemberBody) => call('POST', '/members', body),
+    leaveGroup: () => call('POST', '/group/leave'),
+    visit: () => call<{revision:number;snapshot:PlanVisit|null}>('GET', '/visit'),
     deleteGroup: () => call('DELETE', '/group'),
     updateProfile: (body: { name?: string; language?: Language }) => call('PATCH', '/profile', body),
     updateMe: (body: UpdateMeBody) => call('PATCH', '/me', body),

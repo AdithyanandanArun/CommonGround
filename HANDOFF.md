@@ -4,7 +4,7 @@ Updated 30 November 2026. This is the Scaler × Wispr Flow hackathon prototype, 
 
 ## Current product decisions
 
-- Use the Y2K silver/lavender/cobalt interface requested after testing; this supersedes the black/electric-blue design. The standalone group-icon picker was rolled back at the user's request; its source and unused styles were removed.
+- Use the latest dark Y2K interface: charcoal chrome, lilac controls and lime confirmations. This supersedes the earlier light silver/lavender palette. The standalone group-icon picker was rolled back at the user's request; its source and unused styles were removed.
 - Demo members default to English. Signup and general settings now support English, Hindi, Tamil and Malayalam; this supersedes the earlier English-only user preference.
 - Use one team-owned Sarvam key on the server. Ordinary users never enter API keys.
 - Sarvam now supplies speech recognition, translation, contextual interpretation and summaries from the team-owned server key. Anthropic remains optional. Rules and curated phrases are fallbacks when model services are unavailable.
@@ -103,13 +103,13 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 - STT sends `language_code=unknown`, retaining the detected source language independently of the listener preference. Typed native-script text is also detected. Original recordings remain available separately.
 - Arbitrary posted text is translated into the other supported languages with `sarvam-translate:v1`; results are cached in SQLite and pushed to group members. The most recent untranslated messages backfill on opening a group. Missing translations stay explicit and never silently play the source text as though translated.
 - Sarvam `sarvam-105b` interprets messages using recent conversation and current plans. Normal send only asks users to review their words; manual kind, target, affected-member and dependency controls sit inside optional advanced settings. Edited text is interpreted again at send time. Ambiguous agreement posts as conversation instead of casting an arbitrary vote. Version changes during inference reject stale actions.
-- Conversation summaries now cover ordinary chat as well as decisions. They refresh after posted changes, respect the absence snapshot, and remain silent on unchanged returns. Ordinary-chat summaries are generated in English, checked against their evidence, then translated for delivery. Formal-plan summaries now use canonical current decision state directly. Invalid, unsupported or unavailable generation falls back to grounded plan text and short attributed excerpts, with grounded fallback text. The product UI no longer exposes the model implementation notice. A model checking another model is not a guarantee of correctness; review real conversations.
+- Conversation summaries now cover ordinary chat as well as decisions. They refresh after posted changes, respect the absence snapshot, and remain silent on unchanged returns. Ordinary-chat summaries are generated in English, checked against their evidence, then translated for delivery. Formal-plan summaries now use canonical current decision state directly. Invalid, unsupported or unavailable generation falls back to grounded plan text and short attributed excerpts. The product UI no longer exposes the model implementation notice. A model checking another model is not a guarantee of correctness; review real conversations.
 - Decisions render in the central workspace; the old right sidebar is removed from the screen. Group rows show numeric unread-message badges rather than decision counts.
 - Read positions are stored per membership in SQLite. Opening the active conversation marks only the latest rendered posted message read; own messages and drafts never count as unread. Other-group counts poll every five seconds. Read status means opened messages, not proof of listening or agreement.
 - Phone shows every member's unread/online state and pending plan acknowledgements. Call (demo) requires explicit group call consent, a phone number and a confirmed plan needing acknowledgement. Manual calls are always simulated; no real outbound integration was enabled.
 - Live synthetic verification: Malayalam audio submitted by an English-profile member was detected as Malayalam; English/Hindi/Tamil translations and playable TTS in all four languages passed. Generated summaries were also exercised live; poor or unsupported outputs triggered the fallback. Human accents, mixed-language notes and summary quality still need team testing.
 - Browser checks cover all four saved preferences, central Decisions, member readiness, normal send without decision controls, summaries after conversation, unread badges/read clearing and 360/390px layouts.
-- Use http://localhost:3102 for the primary preview. Older 3100/3101 instances are updated to the same build with their original data directories so they cannot serve the English-only predecessor.
+- Only http://localhost:3102 remains running at the user’s request. Other preview servers, the Docker instance and the test browser were stopped. Do not restart additional previews unless needed and requested.
 
 ## Recap layout follow-up
 
@@ -135,6 +135,12 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 - `src/web/styles/y2k.css` is the active visual layer: silver chrome, lavender workspace, cobalt gradients, lime confirmation panels, beveled controls, and high-contrast text. Existing responsive navigation and recording controls remain functional. No external fonts or bitmap assets are required.
 - Browser checks cover the canonical agreement summary, compact cards, accessible expanded details, mobile menu/focus, general playback settings and 360–1500px layouts. The 181 automated tests include regressions for explicit approval names, repeated-context removal, and new approvals on already agreed arrangements.
 
+## README and remaining-work audit
+
+- README rewritten against the current implementation on 30 November. Removed stale claims about no passwords, Claude-only translation, family-only positioning, connection settings and the old UI.
+- Confirmed functional gaps outside calling/hosting: Leave only clears browser sessions; ambiguous untargeted agreements can become chat; interpretation supports one contribution per message; some newer UI copy remains hardcoded English. Latest pushed application CI (`358623d`) was checked and is green. The README separates these from real-device/submission checks and later production work.
+- The audit is documentation-only. It does not implement the missing operations or start any additional preview servers.
+
 ## Remaining work and limits
 
 - Test real microphone recordings and spoken output on the team's actual phones and browsers. Autoplay can be blocked; keep Listen available.
@@ -146,3 +152,18 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 - Real Vobiz access, number rental status and outbound keypad behaviour remain unverified. Do not start telephony work until the core prototype is accepted.
 
 The README describes the current implementation. Older planning documents preserve the original multilingual vision and may contain unchecked or superseded tasks.
+
+## Dark Y2K and completion pass — 30 November 2026
+
+The current source supersedes older limitations in this historical handoff. README.md is the current feature/setup reference.
+
+- Dark Y2K palette across login, conversation, decisions, dialogs and settings; compact cards and responsive focus management retained.
+- Real Leave/rejoin deactivates membership, revokes its tokens and consent, preserves history and reopens affected commitments. Creator identity survives explicit account rejoin.
+- Automatic send asks for plan clarification when a reply is unmatched; selected versions are checked. Distinct recognised complete clauses can produce separate actions in one original message. Action-level response buttons, links, translations and summaries use those contributions. Arbitrary unpunctuated or more complex compound speech remains a model/rule limitation.
+- Catch-up snapshots persist per membership with monotonic group revisions. Stable group/member identity prevents account-token refresh from remounting the workspace and marking unseen updates seen. Read receipts, agreement and acknowledgement remain separate.
+- Local signup issues four hashed, single-use recovery codes; reset revokes sessions. Password-confirmed regeneration, JSON export and account deletion are in General settings. Email verification stays with the deferred hosted identity integration; no mail-delivery claim is made.
+- Logout clears browser sessions and revokes profile group tokens. Group tokens inherit account expiry. Profile switching appears only in demos or explicit LOCAL_TESTING mode; anonymous join/create and legacy key changes are disabled by default. Existing database key values are ignored, not exposed to clients.
+- Recordings default to 30-day retention (0 means indefinite until explicit deletion). Offline backup/restore validates SQLite and recordings, refuses a live source and never overwrites a destination. Account deletion removes owned groups; other groups retain shared text attributed to Former member.
+- Extended en/ml/hi/ta dictionaries for the new account, settings, summary and decision surfaces. Generated static translations still benefit from native-speaker review.
+- Validation: 198 tests, type checking and production builds; dark desktop/mobile browser checks; keyless Node 26 Docker smoke. Browser fixtures use fictional accounts and are deleted after testing.
+- Only the 3102 application preview is retained. Real-phone testing, hosting, live calling and submission are deferred as instructed.

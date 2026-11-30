@@ -1,19 +1,47 @@
 # Common Ground
 
-> A group decision isn't complete until everyone has heard it, in their own language.
+> Know the current plan, what changed, and who agreed.
 
-Common Ground is a voice-first group app for families coordinating healthcare and
-shared responsibilities. It turns discussions in Malayalam, Hindi, Tamil and English
-into agreed decisions, tracks who has heard them, and reopens only what is affected
-when plans change.
+You leave a group chat with one plan and return to a different one. The messages are there, but working out what still applies takes another conversation.
 
-**Discussion → Agreement → Delivery → Acknowledgement → Revision**
+Common Ground is a voice-first coordination prototype for small groups: friends planning a trip, students working together, volunteers organising an event, or families sharing responsibilities. It turns spoken discussion into explicit arrangements, tracks agreement on each version, and explains important changes when someone returns.
 
-**Track:** Everyday Access
+Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. Real outbound calling and public hosting remain deferred.
 
-## Run it
+## The core flow
 
-Requires Docker. No API keys or `.env` file are needed.
+1. Create a local account and choose a preferred language.
+2. Create a group and share its invite link or join code.
+3. Speak, review the transcript, and send. The app interprets the message using recent conversation and existing plans; manual interpretation controls are optional.
+4. Members respond by voice or with **Agree / Disagree**. Decisions shows the current arrangements, approving members, pending responses and relevant constraints.
+5. When a commitment changes, affected arrangements reopen for fresh agreement. Returning members hear important missed updates; an unchanged return stays silent. **Hear the full current plan** is available separately.
+
+The family appointment is a prepared demo scenario, not a restriction on who can use the product.
+
+## Implemented features
+
+| Area | Current behaviour |
+| --- | --- |
+| Accounts | Local signup/login, salted password hashes, expiring sessions, single-use recovery codes, group-token revocation on logout, data export and password-confirmed account deletion |
+| Groups | Create/join, invite dialog after creation, copyable links/codes, live updates and persistent Leave/rejoin and creator-only deletion with confirmation |
+| Voice | Automatic spoken-language detection independent of profile preference, editable transcription, original recording retention and generated playback |
+| Languages | English, Malayalam, Hindi and Tamil; messages translate for the listener before playback. Recognised romanised Malayalam is normalized into native script before translation |
+| Interpretation | Contextual Sarvam interpretation, validated member/decision IDs, rules fallback, and re-interpretation of edited text on send, clarification for unmatched replies and separate actions from clear combined clauses |
+| Agreement | Versioned plans, majority approval, blocking objections from affected members, dependencies and selective reopening |
+| Inline replies | Agree/Disagree buttons on relevant messages. Plan responses update real votes; replies to informational questions are listed separately in Decisions |
+| Summaries | Formal-plan summaries use current decision state and approving members directly. Ordinary chat can use checked AI summaries, with a grounded fallback |
+| Catch-up | Server-backed absence snapshots across devices, with local fallback, important missed changes, additional approvals, no automatic replay on unchanged return, and explicit full-plan playback |
+| Read status | Persistent unread counts per group membership. Opening an active conversation marks its displayed messages read; other-group counts refresh periodically |
+| Interface | Responsive dark Y2K theme: charcoal chrome, lilac controls and lime confirmations, central Conversation/Decisions/Phone/Members tabs and compact decision cards with expandable details |
+| Settings | General profile, language and playback preferences; group-specific phone consent and deletion through the header information button |
+| Phone preview | Member read/acknowledgement status and consent-based simulated calls. No real call is placed by the **Call (demo)** button |
+| Storage | SQLite for accounts and group state, original WAV recordings on disk, configurable retention, a persistent Docker volume and offline backup/restore tools |
+
+**Reading, listening, agreeing and acknowledging are different actions.** Read status means opening the latest messages. Agreement is an explicit vote on a plan version. Plan acknowledgement is tracked separately; silence never counts as approval.
+
+## Run with Docker
+
+The app starts without API keys and without a `.env` file.
 
 ```bash
 git clone https://github.com/AdithyanandanArun/CommonGround.git
@@ -21,181 +49,155 @@ cd CommonGround
 docker compose up --build
 ```
 
-Open http://localhost:3000.
+Open **http://localhost:3000**. A fresh browser starts at login/signup. After login, existing groups reopen; accounts without groups see create/join/demo options.
 
-## Try the demo
+Docker stores the database and recordings in the `app-data` volume. Stopping or restarting the app preserves that volume.
 
-1. Log in or create a local account, then choose **Try the demo family** from the empty-group screen. It opens the hospital conversation as Meera, in English.
-2. Use the person menu to switch to **Arjun**, in English.
-3. Choose the sample **I can't bring the car.**, press **Send**, then confirm.
-4. Transport and the 9 AM pickup reopen. The hospital appointment stays agreed.
-5. Open **Phone** and answer the grandmother's simulated call. Press 1 to confirm
-   who she is, then 1 to acknowledge or 2 to object.
-6. Switch to **Meera** and send the taxi sample. Confirm that it replaces the
-   reopened transport plan.
-7. Agree as **Arjun** and **Ravi**. A new call is made about the taxi.
+Without external keys, local accounts, groups, typing, prepared demo phrases, rule-based interpretation, decisions, inline responses and simulated calls work. Natural speech recognition and arbitrary translation require the team-configured Sarvam service. Browser speech can provide playback when the device has a matching language voice.
 
-## Voice input and playback
+## Enable the full voice flow
 
-Choose English, Hindi, Tamil or Malayalam at signup or in general settings. The preference follows your profile across groups and controls the interface and translated playback. Voice input detects the spoken language independently. Demo profiles default to English. Original messages and recordings remain intact; missing translations can still play in their source language.
-
-The team configures one Sarvam key on the server. People using the app never enter keys.
-
-1. Copy `.env.example` to `.env` and fill in `SARVAM_API_KEY`.
-2. Run `docker compose up --build -d` (recreate the container after changing the key).
-3. Open a group, tap the mic, speak, and tap stop. The app transcribes the recording
-   and opens the editable confirmation sheet. No decision changes before confirmation.
-4. **Hear the current plan** and message Listen buttons use Sarvam audio when configured.
-
-For local development, `npm start` and `npm run dev` also read the ignored `.env` file.
-Do not prefix the key with `VITE_`, commit it, or paste it into group settings.
-Microphone access needs `localhost` or HTTPS.
-
-Sarvam uses Saaras v4 transcription and Bulbul v3 playback with language-specific voices.
-Recaps select facts from current engine states and confirmed messages, then use multilingual
-templates. Obsolete commitments, repeated votes and draft messages are excluded from speech.
-Unknown short proposals are attributed and quoted; long wording stays in decision details.
-On return, narration includes only changed decisions and new constraints since the last
-active visit. It does not repeat unchanged context. No important changes means no automatic
-playback; **Hear the full current plan** remains available. Switching groups, leaving the
-window, and backgrounding the tab save the last active snapshot. Background live updates
-do not advance that snapshot. Visit tracking is local to this browser.
-The recap does not require an Anthropic key.
-
-Long recordings are split into 25-second WAV chunks for REST transcription; original
-recordings remain intact. Plan audio is cached on the server for one hour, scoped to the
-group, language, text and speaking speed, with bounded memory. Speech requests require a
-group session and have rate and concurrency limits.
-
-Without a Sarvam key, typing, sample phrases, confirmation and decisions still work.
-Browser speech is a fallback only when a matching language voice is installed.
-Real-provider quality, account access and available credits must be checked with a live key.
-
-## Current status
-
-Updated 29 November 2026.
-
-### Working
-
-| Area | Status |
-|---|---|
-| Decision engine | Majority voting, blocking objections, versions, dependencies, selective reopening |
-| Acknowledgement | Tracked separately from agreement, per decision version |
-| Groups | Creation, invites, joining, creator-only deletion, numeric unread badges and live updates |
-| Plan recap | Confirmed plans and approving members from current engine state; verified AI for ordinary chat, missed updates on return and silence if unchanged |
-| Languages | Interface and call scripts in four languages |
-| Interpretation | Contextual Sarvam interpretation on send; optional manual corrections, rules fallback and deterministic decision validation |
-| Simulated phone | Member read status and acknowledgement tracking, consented demo-call controls, keypad and retries |
-| Settings | General profile/language preferences; group-specific call consent and creator-only deletion |
-| Storage | SQLite and original recordings on a Docker volume |
-| Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 181 passing |
-
-The demo steps above were also run in a desktop browser. A 360px-wide layout was
-checked for sideways scrolling.
-
-Sarvam English speech generation and transcription were also verified against the live API
-using a synthetic test clip. Real microphone speech and native-language quality still need review.
-
-### Built but not tested with real services
-
-- Claude for interpretation and translation
-- Legacy Wispr API transcription
-- Vobiz outbound calls
-
-### Known limits
-
-- Without a Claude key, only prepared demo phrases are translated. Other messages
-  are labelled "Not translated".
-- Vobiz's documentation lists no Malayalam or Tamil voices. Real calls in those
-  languages fall back to an in-app notice.
-- Outbound calling on the team's toll-free number is unverified.
-- With a Sarvam key, playback uses generated audio. Without one, device voices vary
-  by language. Browsers may block autoplay, so there is always a Listen button.
-- Visit snapshots are stored on this browser, per profile and group, not synced across devices.
-- There are no passwords. Keep invite links private and use fictional data.
-- The team speech key stays in server environment configuration. Legacy group keys
-  remain unencrypted in SQLite; the ordinary settings screen no longer edits keys.
-
-## What still needs to be done
-
-### Before submission
-
-- [ ] Run `docker compose up --build` from a fresh clone on a team computer
-- [ ] Test Sarvam transcription and playback with a real key and native speakers
-- [ ] Test on real phones, including Malayalam and Tamil playback
-- [ ] Have native speakers check the Malayalam, Hindi and Tamil text
-- [ ] Choose a host and deploy with HTTPS, WebSockets and a persistent disk
-- [ ] Confirm with the organisers whether the Wispr Flow app meets the requirement
-- [ ] Confirm the rules on AI-assisted code and the 300 handwritten lines
-- [ ] Complete each member's handwritten code
-- [ ] Independently verify the novelty claim
-- [ ] Record the demo video and submit
-
-### If time allows
-
-- [ ] Test Claude interpretation and translation with a real key
-- [ ] Check outbound and keypad support on the toll-free number
-- [ ] Support recorded clips for Malayalam and Tamil calls
-- [ ] Add prepared voice recordings to the demo family
-
-## Optional services
-
-Nothing here is required to start the app. The team configures keys on the server;
-group settings show service availability without credential fields.
-
-| Service | Used for | Without it |
-|---|---|---|
-| Sarvam | Recording transcription and spoken playback | Typing, sample phrases, and matching browser voices |
-| Anthropic | Interpretation and translation | Rules and demo phrases |
-| Vobiz | Real phone calls | Simulated phone |
-
-| Environment variable | Purpose | Default |
-|---|---|---|
-| `SARVAM_API_KEY` | Team-owned Sarvam transcription and speech key | Empty |
-| `ANTHROPIC_API_KEY` | Optional team interpretation and translation key | Empty |
-| `PUBLIC_BASE_URL` | Public HTTPS address for phone callbacks | Empty |
-| `TRUST_PROXY` | Set to `true` behind a hosting proxy | `false` |
-
-## How it works
-
-AI only suggests. The speaker confirms, and only the deterministic engine can change
-a decision's status. Silence never counts as agreement, and pressing 1 on a call
-means "I have heard this", not "I agree".
-
-| Folder | Contents |
-|---|---|
-| `src/engine` | Voting, versions, dependencies and reopening |
-| `src/calls` | Call policy, keypad flow and Vobiz |
-| `src/adapters` | Interpretation, translation, Sarvam and legacy Wispr |
-| `src/server` | API, live updates and database |
-| `src/web` | React app |
-| `src/demo` | Demo family and phrases |
-
-Built with TypeScript, Fastify, React and SQLite.
-
-## Development
-
-Requires Node.js 26.
+On a fresh checkout, copy `.env.example` to `.env` and fill in `SARVAM_API_KEY`. If `.env` already exists, edit it rather than replacing it.
 
 ```bash
-npm install
-npm test
+cp .env.example .env
+# Set SARVAM_API_KEY in .env, then recreate the app:
+docker compose up --build -d --force-recreate
+```
+
+Users never enter API keys. The key stays on the server; General settings contains no Connections or credential form.
+
+The Sarvam integration uses:
+
+- `saaras:v4` for original-language transcription with automatic language detection.
+- `/transliterate` to normalize recognised romanised Indic text before translation.
+- `sarvam-translate:v1` for recipient-language translation.
+- `bulbul:v3` for spoken playback.
+- `sarvam-105b` for contextual interpretation and ordinary-conversation summaries.
+
+Microphone access requires **localhost or HTTPS**. Translation can finish after a message is posted; the interface updates when it arrives. Missing translations remain explicit, and pending plan translations are not automatically narrated as if ready. Original text and recordings remain available separately.
+
+Long recordings are split into 25-second WAV chunks for transcription. Generated audio is cached with bounded memory for one hour, scoped by group, text, language and speed. Speech endpoints require a group session and enforce request/concurrency limits.
+
+### Configuration
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `SARVAM_API_KEY` | Team-owned transcription, translation, speech and contextual AI | Empty; reduced-functionality mode |
+| `ANTHROPIC_API_KEY` | Optional alternative interpretation/translation integration; not needed for the Sarvam flow | Empty |
+| `PORT` | Local Node server port; Compose publishes `3000:3000` | `3000` |
+| `HOST` | Server bind address | `0.0.0.0` |
+| `DATA_DIR` | SQLite and recording directory | `data` locally; `/app/data` in Docker |
+| `PUBLIC_BASE_URL` | Public HTTPS address for future telephony callbacks | Empty unless configured |
+| `LOCAL_TESTING` | Enable saved-profile switching and legacy anonymous/key-setting APIs for local tests only | `false` |
+| `RECORDING_RETENTION_DAYS` | Remove original WAVs after this many days; `0` keeps them until explicit deletion | `30` |
+| `TRUST_PROXY` | Honour forwarding through a trusted hosting proxy | `false` |
+
+Local `npm start` and `npm run dev` load `.env` too. Restart after changing service keys. Keep `.env` out of Git, and never put secrets in browser code or `VITE_` variables. Legacy Wispr, Anthropic and Vobiz adapters remain in the repository; the current microphone flow uses Sarvam.
+
+## Try it
+
+### Your own group
+
+1. Create an account, save the recovery codes shown once, then create a group. Copy the invite link/code from the invite dialog.
+2. Open another browser profile or an incognito window. Create another account and join the group.
+3. Propose a simple arrangement by voice, review the words, and send. Use Agree/Disagree under the proposal or in Decisions.
+4. Check that the current plan and approving members appear in both Decisions and the full-plan summary.
+5. Background one member's window. Have another member change an arrangement, then return to hear the missed update.
+6. Return again without changing anything: no automatic recap should play.
+7. Give members different preferred languages and check translated text and audio. A Malayalam utterance does not require the speaker's profile to be set to Malayalam.
+
+Use separate browser profiles/windows for realistic multi-person tests. The user dropdown switches between saved profiles inside prepared demos or when the server is explicitly started with `LOCAL_TESTING=true`. Ordinary accounts use separate login sessions.
+
+### Prepared demo
+
+After signup/login, choose **Try the demo family** from the empty-group screen.
+
+1. Switch to **Arjun** using the user dropdown.
+2. Send the sample **“I can't bring the car.”** Transport and pickup reopen; the appointment stays agreed.
+3. Switch to **Meera** and propose **“Let's book a taxi for Monday.”**
+4. Agree as **Arjun** and **Ravi**, using the inline response buttons or Decisions.
+5. Check that the taxi is the current agreed arrangement and obsolete car wording is not presented as the current plan.
+
+Demo persona switching is a local testing mode, not production account isolation. The Phone tab can demonstrate the simulated acknowledgement/keypad flow separately.
+
+## Development and verification
+
+Requires **Node.js 26+** and npm, or use Docker.
+
+```bash
+npm ci
 npm run typecheck
+npm test
 npm run build
 npm start
 ```
 
-For live reload, run `npm run dev` and `npm run dev:web` in two terminals, then open
-http://localhost:5173.
+For live reload, run `npm run dev` and `npm run dev:web` in separate terminals, then open **http://localhost:5173**.
 
-## Documentation
+Current verification:
 
-- [Prototype handoff](HANDOFF.md)
+- **198 automated tests** covering the decision engine, API, local accounts, speech adapters, recording encoding, translation handling, conversation repair, inline responses, summaries and missed updates.
+- Type checking and production builds pass.
+- Desktop/mobile browser checks cover 360–1500px layouts, navigation/focus, recording review, profiles/invites, responses, unread badges and simplified decision cards.
+- Live synthetic checks exercised Malayalam audio from an English-profile member, translated delivery and generated audio in all four supported languages. Team testing has also exposed real conversation cases that now have regression coverage.
+- Local checks cover type/test/build, desktop/mobile layouts and a Docker image that starts without keys or a `.env`. CI repeats the keyless application/startup and restart checks after pushing. A teammate’s clean-machine run remains a submission check.
 
-- [Idea](Idea.md)
-- [Requirements](Requirements.md)
-- [Architecture](Architecture.md)
-- [Decision engine](Engine.md)
-- [Plan](Plan.md)
-- [Hackathon rules](Hackathon_rules.md)
+Do not interpret synthetic checks as proof of recognition quality for every accent or mixed-language utterance.
+
+## Account recovery, privacy and backups
+
+Signup shows four single-use recovery codes once. Store them privately. **Forgot password** accepts the account email, an unused code and a new password, and revokes existing sessions. General settings can replace the codes after checking your password. This works without an email service; email ownership verification is deferred to hosted authentication.
+
+Logout removes saved browser identities and revokes the profile’s group tokens on the server, including tokens issued before the session-binding migration. Another logged-in device can refresh its account to obtain fresh group tokens. Account sessions expire after 30 days.
+
+**Leave** deactivates server membership and call consent. Joining explicitly with the invite code restores your identity; simply logging in does not rejoin. Plans involving a departing affected member reopen. Historical messages retain their author attribution.
+
+General settings offers a JSON export and password-confirmed account deletion. Deletion removes the account, credentials, original recordings and groups it created. Shared text in groups created by others stays under **Former member**; the confirmation explains this before deletion.
+
+Original recordings expire after 30 days by default. Set `RECORDING_RETENTION_DAYS=0` to retain them until explicit deletion. Transcripts and decisions remain. Demo groups expire separately after 24 hours. Playback preferences stay local to each browser.
+
+For local backup/restore, **stop the server** and use a new destination directory:
+
+```bash
+npm run data:backup -- data /private/path/common-ground-backup
+npm run data:restore -- /private/path/common-ground-backup /private/path/common-ground-restored
+# Start the restored copy:
+DATA_DIR=/private/path/common-ground-restored npm start
+```
+
+The tools validate database integrity and referenced recordings, refuse a running source and never overwrite an existing destination. Backups contain private data and credentials; keep them private and delete outdated copies yourself. Docker users can copy the stopped volume to a local directory before using these tools. Legacy plaintext provider settings are ignored by the default server and cannot be updated through its API; old database/backup copies may still contain them.
+
+## Remaining external checks
+
+- [ ] Test on real phones with multiple people: accents, names/dates, negation, mixed speech, microphone denial, service limits, interrupted connections and autoplay recovery.
+- [ ] Have a teammate run the latest clean clone with Docker, first without keys and then with the team speech key.
+- [ ] Prepare the demo video and text-readable PDF deck, check the official rules and submit.
+- [ ] Hosting, hosted identity/email verification and real outbound calling remain deliberately deferred.
+
+Interface dictionaries cover English, Malayalam, Hindi and Tamil, including the newer settings, account, summary and decision controls. Native-speaker review is still useful; server diagnostic errors and user-authored history can remain in their original language.
+
+### Deliberate prototype limits
+
+- AI interpretation and translation remain probabilistic. A second model check is not a guarantee of summary correctness. Formal agreement summaries therefore use engine state directly.
+- Romanised Malayalam detection covers recognised patterns; it is not a universal language-identification system. Normalization or translation failure remains visible rather than pretending delivery succeeded.
+- Combined-message handling conservatively separates up to five complete clauses only when each has a recognisable, distinct intent. It is not unrestricted extraction of every action from arbitrary speech. Unmatched replies ask for a plan or can explicitly be sent as conversation.
+- One-time repair can recover clear, rule-supported plans and agreements from older unlinked messages. It does not reconstruct arbitrary historical conversation semantics.
+- There is no offline message queue or background push-notification system. The visible notification panel and live updates work while the app is connected.
+- The default agreement rule is majority approval with blocking objections from affected members, not configurable unanimous or organiser-only approval.
+
+## Code map
+
+| Location | Responsibility |
+| --- | --- |
+| `src/engine/` | Votes, versions, acknowledgements, dependencies and reopening |
+| `src/server/` | Fastify API, local authentication, SQLite, live updates, read state and summaries |
+| `src/adapters/` | Sarvam speech/translation/reasoning, interpretation validation and legacy integrations |
+| `src/web/` | React screens, decision cards, recording/review, playback and catch-up snapshots |
+| `src/web/styles/y2k.css` | Current visual theme |
+| `src/calls/` | Simulated call policy/keypad flow and deferred Vobiz integration |
+| `src/demo/` | Prepared family scenario and multilingual phrases |
+
+Built with **TypeScript, React, Fastify and SQLite**.
+
+See [HANDOFF.md](HANDOFF.md) for implementation details and testing history. [Idea.md](Idea.md), [Requirements.md](Requirements.md), [Architecture.md](Architecture.md), [Engine.md](Engine.md), [Plan.md](Plan.md) and [Hackathon_rules.md](Hackathon_rules.md) preserve earlier thinking and may describe superseded scope or unverified requirements. Current behaviour is documented here and in the handoff.

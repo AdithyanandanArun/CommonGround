@@ -11,14 +11,14 @@ const phrase = (text: string) => phrasebook.findIndex((entry) => Object.values(e
 const current = (decision: DecisionView) => decision.versions.at(-1)
 const linked = (state: GroupState, decision: DecisionView) => state.messages.filter((message) => message.status === 'posted' && (message.decisionId === decision.id || decision.messageIds.includes(message.id)))
 const recent = (messages: MessageView[]) => messages.map((message, index) => ({ message, index })).sort((a, b) => b.message.createdAt.localeCompare(a.message.createdAt) || b.index - a.index)[0]?.message
-const author = (state: GroupState, id?: string) => state.members.find((member) => member.id === id)?.name
+const author = (state: GroupState, id?: string) => [...state.members,...(state.formerMembers ?? [])].find((member) => member.id === id)?.name
 function currentProposal(state: GroupState, decision: DecisionView) {
-  return recent(linked(state, decision).filter((message) => (message.kind === 'proposal' || message.kind === 'commitment') && same(message.text, current(decision)?.text ?? '')))
+  return recent(linked(state, decision).flatMap((message) => message.actions?.length ? message.actions.filter((action) => action.decisionId === decision.id).map((action) => ({...message,...action})) : [message]).filter((message) => (message.kind === 'proposal' || message.kind === 'commitment') && same(message.text, current(decision)?.text ?? '')))
 }
 function changeSource(state: GroupState, decision: DecisionView) {
   const reason = current(decision)?.reason
   if (!reason || reason === 'objection' || reason === 'withdrawn') return undefined
-  return recent(linked(state, decision).filter((message) => (message.kind === 'change' || message.kind === 'object') && same(message.text, reason)))
+  return recent(linked(state, decision).flatMap((message) => message.actions?.length ? message.actions.filter((action) => action.decisionId === decision.id).map((action) => ({...message,...action})) : [message]).filter((message) => (message.kind === 'change' || message.kind === 'object') && same(message.text, reason)))
 }
 function substitute(text: string, values: Record<string, string>) {
   return text.replace(/\{(\w+)\}/g, (_match, key: string) => values[key] ?? '')
@@ -46,8 +46,9 @@ function decisionChanged(state: GroupState, decision: DecisionView, previous: Pl
   return !old || old.version !== current(decision)?.number || old.status !== decision.status || old.confirmed !== undefined && old.confirmed !== isPlanConfirmed(state, decision) || old.votes !== undefined && old.votes !== decisionVoteSignature(decision)
 }
 function newConstraints(state: GroupState, previous?: PlanVisit): MessageView[] {
-  const known = new Set(state.messages.filter((message) => message.kind === 'constraint' && previous?.messageIds?.includes(message.id)).map((message) => normalize(message.text)))
-  return state.messages.filter((message) => message.status === 'posted' && message.kind === 'constraint'
+  const messages = state.messages.flatMap((message) => message.actions?.length ? message.actions.map((action) => ({...message,...action,translations:action.translations ?? {}})) : [message])
+  const known = new Set(messages.filter((message) => message.kind === 'constraint' && previous?.messageIds?.includes(message.id)).map((message) => normalize(message.text)))
+  return messages.filter((message) => message.status === 'posted' && message.kind === 'constraint'
     && (!previous || previous.messageIds && !previous.messageIds.includes(message.id) && !known.has(normalize(message.text))))
 }
 

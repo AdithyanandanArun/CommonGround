@@ -89,14 +89,14 @@ export function PhonePanel() {
   return (
     <section className="panel-root panel-phone" aria-labelledby={headingId}>
       <h2 id={headingId}>{t('phone')}</h2>
-      <p className="panel-note">Up to date means the member has opened the latest messages. Listening, agreement and plan acknowledgement are separate. Calls below are simulated; no real phone call is placed.</p>
+      <p className="panel-note">{t('phoneStatusHelp')}</p>
       <ul className="panel-list member-readiness">{state.members.map((member) => {
         const unread = member.unreadCount ?? 0
         const pending = state.decisions.filter((decision) => isPlanConfirmed(state, decision) && decision.unacknowledged.includes(member.id))
         const activeCall = state.calls.find((call) => call.memberId === member.id && ['queued', 'ringing', 'answered'].includes(call.status))
         const disabled = busy || member.id === me.id || !member.hasPhone || !member.callOpptIn || !pending.length || Boolean(activeCall)
-        const reason = member.id === me.id ? 'This is you' : !member.hasPhone || !member.callOpptIn ? 'Calls not enabled by this member' : activeCall ? 'Call already in progress' : !pending.length ? 'No confirmed plan awaiting acknowledgement' : 'Start a simulated plan confirmation call'
-        return <li className="panel-item member-readiness-row" key={member.id}><div><strong>{member.name}</strong><p className="panel-note">{member.online ? t('online') : 'Offline'} · {unread ? `${unread} unread` : 'Up to date'}</p><p className="panel-note">{pending.length ? `${pending.length} plan acknowledgement${pending.length === 1 ? '' : 's'} pending` : 'No plan acknowledgements pending'}</p><small>{reason}</small></div><button className="panel-button panel-button-quiet" title={reason} disabled={disabled} onClick={() => void run(() => api.callMember(member.id))}><Phone size={18} />{activeCall ? 'Calling…' : 'Call (demo)'}</button></li>
+        const reason = member.id === me.id ? t('thisIsYou') : !member.hasPhone || !member.callOpptIn ? t('callsNotEnabled') : activeCall ? t('callInProgress') : !pending.length ? t('noPendingPlan') : t('startDemoCall')
+        return <li className="panel-item member-readiness-row" key={member.id}><div><strong>{member.name}</strong><p className="panel-note">{member.online ? t('online') : t('offline')} · {unread ? `${unread} ${t('unread')}` : t('upToDate')}</p><p className="panel-note">{pending.length ? `${pending.length} ${t('ackPending')}` : t('noAckPending')}</p><small>{reason}</small></div><button className="panel-button panel-button-quiet" title={reason} disabled={disabled} onClick={() => void run(() => api.callMember(member.id))}><Phone size={18} />{activeCall ? t('calling') : t('callDemo')}</button></li>
       })}</ul>
       <h3>{t('simulatedPhone')}</h3>
 

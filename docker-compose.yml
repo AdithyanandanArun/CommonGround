@@ -10,6 +10,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      LOCAL_TESTING: ${LOCAL_TESTING:-false}
+      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-30}
       TRUST_PROXY: ${TRUST_PROXY:-false}
     restart: unless-stopped
     volumes:

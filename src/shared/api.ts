@@ -38,6 +38,7 @@ export type MessageView = {
   text: string
   translations: Translations
   hasAudio: boolean
+  actions?: { kind: IntentKind; text: string; decisionId?: string; translations?: Translations }[]
   responses?: { memberId: string; choice: 'agree' | 'object' }[]
   decisionId?: string
   createdAt: string
@@ -113,6 +114,9 @@ export const SETTING_KEYS: SettingKey[] = [
 
 export type GroupState = {
   needsReconciliation?: boolean
+  revision?: number
+  formerMembers?: { id: string; name: string }[]
+  testingMode?: boolean
   group: { id: string; name: string; inviteCode: string; isDemo: boolean; creatorMemberId?: string }
   me: MemberView
   members: PublicMember[]
@@ -152,7 +156,9 @@ export type SocketEvent = { type: 'state'; state: GroupState }
 export type SpeechAudio = { audios: string[] }
 
 export type LocalAccount = { id: string; name: string; email: string; language: Language }
-export type AuthResult = { account: LocalAccount; token: string; sessions: Session[] }
+export type AuthResult = { account: LocalAccount; token: string; sessions: Session[]; recoveryCodes?: string[] }
 
 export type ConversationSummary = { ready?: boolean; text: string; language: Language; hasUpdates: boolean; source: 'ai' | 'fallback' | 'plan'; messageCount: number }
 export type InboxEntry = { groupId: string; unreadCount: number }
+
+export type SendResult = { sent: boolean; clarification?: { index: number; text: string; candidates: { id: string; text: string; version: number }[] }[] }

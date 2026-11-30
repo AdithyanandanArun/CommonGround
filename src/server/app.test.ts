@@ -851,3 +851,158 @@ it('refreshes the canonical summary when a pending translation arrives', async (
   expect(after.ready).toBe(true)
   expect(after.text).toContain('Agreed: Sara can go along.')
 })
+
+describe('prototype completion safeguards', () => {
+  const register = async (email = 'local@example.com') => (await send('POST','/auth/register',{name:'Ravi',email,password:'safe-password',language:'en'})).data
+  it('leaves on the server, revokes membership tokens and restores creator identity only on explicit rejoin', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'Leaving'},account.token)).data as Session
+    const before = (await send('GET','/state',undefined,session.token)).data as GroupState
+    expect((await send('POST','/group/leave',{},session.token)).status).toBe(200)
+    expect((await send('GET','/state',undefined,session.token)).status).toBe(401)
+    expect((await send('GET','/auth/me',undefined,account.token)).data.sessions).toHaveLength(0)
+    const rejoined = (await send('POST','/account/groups',{inviteCode:before.group.inviteCode},account.token)).data
+    expect(rejoined.memberId).toBe(session.memberId)
+    expect((await send('GET','/state',undefined,rejoined.token)).data.group.creatorMemberId).toBe(session.memberId)
+  })
+  it('recovery codes are hashed, single use and revoke existing sessions', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'Recovery'},account.token)).data
+    expect(account.recoveryCodes).toHaveLength(4)
+    expect(JSON.stringify(db.prepare('select * from account_recovery').all())).not.toContain(account.recoveryCodes[0])
+    const reset = {email:account.account.email,recoveryCode:account.recoveryCodes[0],password:'new-password'}
+    expect((await send('POST','/auth/recover',reset)).status).toBe(200)
+    expect((await send('POST','/auth/recover',reset)).status).toBe(401)
+    expect((await send('GET','/auth/me',undefined,account.token)).status).toBe(401)
+    expect((await send('GET','/state',undefined,session.token)).status).toBe(401)
+    expect((await send('POST','/auth/login',{email:reset.email,password:reset.password})).status).toBe(200)
+  })
+  it('logout revokes account group tokens instead of only clearing browser storage', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'Logout'},account.token)).data
+    expect((await send('POST','/auth/logout',{},account.token)).status).toBe(200)
+    expect((await send('GET','/state',undefined,session.token)).status).toBe(401)
+  })
+  it('persists catch-up snapshots across devices without accepting stale overwrites', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'Visits'},account.token)).data
+    const revision = (await send('GET','/state',undefined,session.token)).data.revision
+    expect((await send('PUT','/visit',{revision,snapshot:{decisions:{},messageIds:['seen']}},session.token)).status).toBe(200)
+    expect((await send('PUT','/visit',{revision:revision-1,snapshot:{decisions:{}}},session.token)).status).toBe(revision ? 200 : 400)
+    const another = (await send('GET','/auth/me',undefined,account.token)).data.sessions[0]
+    expect((await send('GET','/visit',undefined,another.token)).data.snapshot.messageIds).toEqual(['seen'])
+    expect((await send('PUT','/visit',{revision:revision+100,snapshot:{decisions:{}}},session.token)).status).toBe(400)
+  })
+  it('asks for clarification instead of losing unmatched agreement, then permits an explicit chat', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'Clarify'},account.token)).data
+    const draft = (await send('POST','/messages',{text:'I agree.',language:'en'},session.token)).data
+    const result = await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.'},session.token)
+    expect(result.data.sent).toBe(false)
+    expect(result.data.clarification[0].candidates).toEqual([])
+    expect((await send('GET','/state',undefined,session.token)).data.messages[0].status).toBe('draft')
+    expect((await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.',asChat:true},session.token)).data.sent).toBe(true)
+  })
+  it('records separate contributions from a combined message and supports a vote on its exact proposal', async () => {
+    const owner = (await send('POST','/groups',{groupName:'Combined',name:'Meera',language:'en'})).data
+    const state = (await send('GET','/state',undefined,owner.token)).data
+    const other = (await send('POST','/join',{inviteCode:state.group.inviteCode,name:'Arjun',language:'en'})).data
+    const text = "Let's meet on Monday. I will bring lunch."
+    const draft = (await send('POST','/messages',{text,language:'en'},owner.token)).data
+    const result = await send('POST',`/messages/${draft.message.id}/send`,{text},owner.token)
+    expect(result.data.sent).toBe(true)
+    const after = (await send('GET','/state',undefined,other.token)).data as GroupState
+    expect(after.decisions).toHaveLength(2)
+    const message = after.messages[0]!
+    expect(message.text).toBe(text)
+    expect(message.actions).toHaveLength(2)
+    const action = message.actions![0]!
+    const decision = after.decisions.find((entry) => entry.id === action.decisionId)!
+    expect((await send('POST',`/messages/${message.id}/respond`,{actionIndex:0,choice:'agree',decisionId:decision.id,version:1},other.token)).status).toBe(200)
+    expect((await send('GET','/state',undefined,other.token)).data.decisions.find((entry: {id:string}) => entry.id === decision.id).status).toBe('agreed')
+  })
+  it('exports no credentials and deletes an account only after checking its password', async () => {
+    const account = await register()
+    const session = (await send('POST','/account/groups',{groupName:'My group'},account.token)).data
+    const exported = await send('GET','/account/export',undefined,account.token)
+    expect(exported.status).toBe(200)
+    expect(JSON.stringify(exported.data)).not.toMatch(/password_hash|token_hash|recoveryCodes|account_hash/)
+    expect((await send('DELETE','/account',{password:'wrong-pass'},account.token)).status).toBe(401)
+    expect((await send('DELETE','/account',{password:'safe-password'},account.token)).status).toBe(200)
+    expect((await send('GET','/state',undefined,session.token)).status).toBe(401)
+    expect(db.prepare('select * from accounts').all()).toHaveLength(0)
+    expect(db.prepare('select * from groups').all()).toHaveLength(0)
+  })
+})
+
+it('requires explicit plan selection for an ambiguous reply and rejects an obsolete selection', async () => {
+  const { daughter, son } = await demo()
+  // Empty group's direct API is used so prepared demo plans do not supply a target.
+  const owner = (await send('POST','/groups',{groupName:'Two plans',name:'Meera',language:'en'})).data as Session
+  const inviteCode = (await stateOf(owner)).group.inviteCode
+  const member = (await send('POST','/join',{inviteCode,name:'Arjun',language:'en'})).data as Session
+  await say(owner,"Let's meet on Monday.",{kind:'proposal',affectedMemberIds:[],dependsOn:[]})
+  await say(owner,"Let's book a room.",{kind:'proposal',affectedMemberIds:[],dependsOn:[]})
+  const draft = (await send('POST','/messages',{text:'I agree.',language:'en'},member.token)).data as DraftResult
+  const response = await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.'},member.token)
+  expect(response.data.sent).toBe(false)
+  expect(response.data.clarification[0].candidates).toHaveLength(2)
+  const candidate = response.data.clarification[0].candidates[0]
+  expect((await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.',targets:{0:{decisionId:candidate.id,version:999}}},member.token)).status).toBe(409)
+  const foreign = (await stateOf(daughter)).decisions[0]!
+  expect((await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.',targets:{0:{decisionId:foreign.id,version:1}}},member.token)).status).toBe(409)
+  expect((await send('POST',`/messages/${draft.message.id}/send`,{text:'I agree.',targets:{0:{decisionId:candidate.id,version:candidate.version}}},member.token)).data.sent).toBe(true)
+  expect((await stateOf(owner)).decisions.find((entry) => entry.id === candidate.id)?.status).toBe('agreed')
+})
+
+it('reopens a departed affected member’s commitment without deleting the conversation', async () => {
+  const {daughter,son} = await demo()
+  await send('POST','/group/leave',{},son.token)
+  const after = await stateOf(daughter)
+  expect(after.members.some((member) => member.id === son.memberId)).toBe(false)
+  expect(after.formerMembers).toContainEqual({id:son.memberId,name:son.name})
+  expect(after.messages.some((message) => message.memberId === son.memberId)).toBe(true)
+  expect(after.decisions.some((decision) => decision.status === 'reopened')).toBe(true)
+})
+
+it('gates legacy anonymous access and integration-key updates outside local test mode', async () => {
+  await context.app.close()
+  context = await createApp({db,dataDir,allowLegacyAccess:false})
+  expect((await send('POST','/groups',{groupName:'Anonymous',name:'Anon',language:'en'})).status).toBe(403)
+  expect((await send('POST','/join',{inviteCode:'x',name:'Anon',language:'en'})).status).toBe(403)
+  const account = (await send('POST','/auth/register',{name:'Ravi',email:'gate@example.com',password:'safe-password'})).data
+  const session = (await send('POST','/account/groups',{groupName:'Real account'},account.token)).data
+  expect((await send('PUT','/settings',{anthropic_api_key:'never-store-this'},session.token)).status).toBe(403)
+  expect((await stateOf(session)).testingMode).toBe(false)
+})
+
+it('expires old original recordings according to retention while preserving transcripts', async () => {
+  const owner = (await send('POST','/groups',{groupName:'Retention',name:'Ravi',language:'en'})).data as Session
+  const text = 'A recorded message'
+  const draft = (await send('POST','/messages',{text,language:'en',audio:Buffer.from(encodeWav(new Float32Array(40),16000)).toString('base64')},owner.token)).data as DraftResult
+  await send('POST',`/messages/${draft.message.id}/send`,{text},owner.token)
+  clock += 31 * 86400000
+  await context.service.cleanup()
+  expect((await stateOf(owner)).messages[0]).toMatchObject({text,hasAudio:false})
+  expect((await context.app.inject({url:`/api/messages/${draft.message.id}/audio`,headers:{authorization:`Bearer ${owner.token}`}})).statusCode).toBe(404)
+})
+
+it('summarizes the individual current proposal and condition in a combined contribution', async () => {
+  const owner = (await send('POST','/groups',{groupName:'Combined condition',name:'Meera',language:'en'})).data as Session
+  const text = "Let's meet on Monday. I need to leave by six."
+  const draft = (await send('POST','/messages',{text,language:'en'},owner.token)).data as DraftResult
+  expect((await send('POST',`/messages/${draft.message.id}/send`,{text},owner.token)).data.sent).toBe(true)
+  const summary = (await send('POST','/summary',{},owner.token)).data
+  expect(summary.text).toContain('Monday')
+  expect(summary.text).toContain('leave by six')
+  expect(summary.source).toBe('plan')
+})
+
+it('deletes groups owned by an account even if the creator left them earlier', async () => {
+  const password = 'safe-password'
+  const account = (await send('POST','/auth/register',{name:'Owner',email:'left-owner@example.com',password})).data
+  const group = (await send('POST','/account/groups',{groupName:'Previously left'},account.token)).data
+  await send('POST','/group/leave',{},group.token)
+  expect((await send('DELETE','/account',{password},account.token)).status).toBe(200)
+  expect(db.prepare('select * from groups where id = ?').get(group.groupId)).toBeUndefined()
+})

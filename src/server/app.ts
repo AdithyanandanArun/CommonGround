@@ -53,6 +53,7 @@ export async function createApp(options: AppOptions) {
     trustProxy: options.trustProxy ?? false,
   })
   const sockets = new Map<string, Set<WebSocket>>()
+  const socketTokens = new WeakMap<WebSocket, string>()
   const pendingGroups = new Set<string>()
   let closed = false
 
@@ -67,7 +68,10 @@ export async function createApp(options: AppOptions) {
         if (!open?.size) continue
         const event: SocketEvent = { type: 'state', state: service.state(member) }
         const payload = JSON.stringify(event)
-        for (const socket of open) if (socket.readyState === 1) socket.send(payload)
+        for (const socket of open) {
+          if (!service.store.memberByToken(socketTokens.get(socket) ?? '')) { socket.close(4401,'Session ended'); continue }
+          if (socket.readyState === 1) socket.send(payload)
+        }
       }
     })
   }
@@ -124,6 +128,16 @@ export async function createApp(options: AppOptions) {
   const strict = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }
 
   const auth = localAuth(options.db)
+  const accountSessions = (id: string, token: string) => service.accountGroups(id).map((session) => { auth.bind(session.token, token); return session })
+  const legacy = () => { if (options.allowLegacyAccess === false && !options.testingMode) throw forbidden('Please create an account or log in first') }
+  app.addHook('preHandler', async (request) => {
+    // Revoked sessions must not keep receiving live group updates.
+    for (const [id, open] of sockets) for (const socket of open) {
+      const token = socketTokens.get(socket)
+      if (token && !service.store.memberByToken(token)) { socket.close(4401, 'Session ended'); open.delete(socket) }
+      if (!open.size) sockets.delete(id)
+    }
+  })
   const credentials = (value: unknown) => {
     const body = validate.asBody(value)
     const email = validate.text(body, 'email', 254).toLowerCase()
@@ -139,26 +153,60 @@ export async function createApp(options: AppOptions) {
     const account = await auth.register(validate.text(body, 'name', 40), email, password, profile?.profileId, body.language === undefined ? 'en' : validate.language(body))
     if (profile) service.updateProfile(profile, { name: account.name, language: account.language })
     reply.header('cache-control', 'no-store')
-    return { account, token: auth.issue(account), sessions: service.accountGroups(account.id) }
+    const token = auth.issue(account)
+    return { account, token, sessions: accountSessions(account.id, token), recoveryCodes: auth.recoveryCodes(account.id) }
   })
   app.post('/api/auth/login', authLimit, async (request, reply) => {
     const { email, password } = credentials(request.body)
     const account = await auth.login(email, password)
     reply.header('cache-control', 'no-store')
-    return { account, token: auth.issue(account), sessions: service.accountGroups(account.id) }
+    const token = auth.issue(account)
+    return { account, token, sessions: accountSessions(account.id, token) }
   })
   app.get('/api/auth/me', async (request, reply) => {
     const account = auth.resolve(tokenOf(request))
     reply.header('cache-control', 'no-store')
-    return { account, sessions: service.accountGroups(account.id) }
+    return { account, sessions: accountSessions(account.id, tokenOf(request)) }
   })
-  app.post('/api/auth/logout', async (request) => { auth.logout(tokenOf(request)); return ok })
+  app.post('/api/auth/logout', async (request) => {
+    auth.logout(tokenOf(request))
+    for (const open of sockets.values()) for (const socket of open) if (!service.store.memberByToken(socketTokens.get(socket) ?? '')) socket.close(4401, 'Logged out')
+    return ok
+  })
+  app.post('/api/auth/recover', authLimit, async (request) => {
+    const { body, email, password } = credentials(request.body)
+    await auth.recover(email, validate.text(body, 'recoveryCode', 100), password)
+    return ok
+  })
+  app.post('/api/account/recovery-codes', authLimit, async (request) => {
+    const account = auth.resolve(tokenOf(request))
+    await auth.login(account.email, validate.text(validate.asBody(request.body), 'password', 128))
+    return { recoveryCodes: auth.recoveryCodes(account.id) }
+  })
+  app.get('/api/account/export', async (request, reply) => {
+    const account = auth.resolve(tokenOf(request))
+    reply.header('cache-control', 'no-store')
+    return { account, exportedAt: new Date().toISOString(), groups: service.store.memberships(account.id).map((member) => {
+      const state = service.state(member)
+      // Export shared conversation, never other members' phone numbers or credentials.
+      return { group: state.group, messages: state.messages.filter((message) => message.status === 'posted' || message.memberId === member.id), decisions: state.decisions, members: state.members.map(({id,name,language}) => ({id,name,language})) }
+    }) }
+  })
+  app.delete('/api/account', authLimit, async (request) => {
+    const account = auth.resolve(tokenOf(request))
+    await auth.login(account.email, validate.text(validate.asBody(request.body), 'password',128))
+    await service.deleteAccount(account.id)
+    for (const open of sockets.values()) for (const socket of open) if (!service.store.memberByToken(socketTokens.get(socket) ?? '')) socket.close(4401,'Account deleted')
+    return ok
+  })
   app.post('/api/account/groups', strict, async (request) => {
     const account = auth.resolve(tokenOf(request))
     const body = validate.asBody(request.body)
-    return service.accountGroup(account, body.inviteCode
+    const session = service.accountGroup(account, body.inviteCode
       ? { inviteCode: validate.text(body, 'inviteCode', 64), phone: validate.phone(body), callOptIn: validate.flag(body, 'callOptIn') }
       : { groupName: validate.text(body, 'groupName', 60), phone: validate.phone(body), callOptIn: validate.flag(body, 'callOptIn') })
+    auth.bind(session.token, tokenOf(request))
+    return session
   })
 
   app.get('/api/health', async () => ok)
@@ -168,6 +216,7 @@ export async function createApp(options: AppOptions) {
   app.post('/api/groups', strict, async (request) => {
     const body = validate.asBody(request.body)
     if (request.headers.authorization) return service.createGroupAs(me(request), validate.text(body, 'groupName', 60))
+    legacy()
     return service.createGroup({
       groupName: validate.text(body, 'groupName', 60),
       name: validate.text(body, 'name', 40),
@@ -184,6 +233,7 @@ export async function createApp(options: AppOptions) {
   })
 
   app.post('/api/join', strict, async (request) => {
+    legacy()
     const body = validate.asBody(request.body)
     return service.join({
       inviteCode: validate.text(body, 'inviteCode', 64),
@@ -221,12 +271,26 @@ export async function createApp(options: AppOptions) {
     return ok
   })
 
+  app.post('/api/group/leave', async (request) => {
+    const member = me(request)
+    service.leaveGroup(member)
+    for (const socket of sockets.get(member.id) ?? []) socket.close(4401, 'Left group')
+    return ok
+  })
+  app.get('/api/visit', async (request, reply) => { reply.header('cache-control', 'no-store'); return service.visit(me(request)) })
+  app.put('/api/visit', async (request) => {
+    const body = validate.asBody(request.body)
+    const snapshot = readPreviousVisit(body.snapshot)
+    if (!snapshot || !Number.isInteger(body.revision)) throw badRequest('Invalid visit snapshot')
+    service.saveVisit(me(request), body.revision as number, snapshot)
+    return ok
+  })
   app.get('/api/state', async (request) => service.state(me(request)))
   app.get('/api/inbox', async (request) => ({ groups: service.inbox(me(request)) }))
   app.post('/api/conversation/reconcile', strict, async (request) => service.reconcileConversation(me(request)))
   app.post<IdParams>('/api/messages/:id/respond', async (request) => {
     const body = validate.asBody(request.body)
-    service.respondToMessage(me(request), request.params.id, validate.choice(body.choice), validate.optionalText(body, 'decisionId', 100), body.version === undefined ? undefined : validate.versionNumber(body.version))
+    service.respondToMessage(me(request), request.params.id, validate.choice(body.choice), validate.optionalText(body, 'decisionId', 100), body.version === undefined ? undefined : validate.versionNumber(body.version), body.actionIndex === undefined ? undefined : Number.isInteger(body.actionIndex) && Number(body.actionIndex) >= 0 && Number(body.actionIndex) < 5 ? Number(body.actionIndex) : (() => { throw badRequest('Invalid contribution') })())
     return ok
   })
   app.post('/api/read', async (request) => {
@@ -243,10 +307,19 @@ export async function createApp(options: AppOptions) {
     return ok
   })
   app.post<IdParams>('/api/messages/:id/send', async (request) => {
-    await service.sendAutomatically(me(request), request.params.id, validate.text(validate.asBody(request.body), 'text', 2000))
-    return ok
+    const body = validate.asBody(request.body)
+    const targets: Record<string,{decisionId:string;version:number}> = {}
+    if (body.targets !== undefined) {
+      const raw = validate.asBody(body.targets)
+      if (Object.keys(raw).length > 5) throw badRequest('Too many targets')
+      for (const [key,value] of Object.entries(raw)) {
+        if (!/^[0-4]$/.test(key)) throw badRequest('Invalid action')
+        const item = validate.asBody(value)
+        targets[key] = {decisionId:validate.text(item,'decisionId',100),version:validate.versionNumber(item.version)}
+      }
+    }
+    return service.sendAutomatically(me(request), request.params.id, validate.text(body,'text',2000),targets,validate.flag(body,'asChat'))
   })
-
 
   app.post('/api/speech', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const member = me(request)
@@ -337,6 +410,7 @@ export async function createApp(options: AppOptions) {
   })
 
   app.put('/api/settings', async (request) => {
+    legacy()
     const body = validate.asBody(request.body)
     const values: Partial<Record<SettingKey, string>> = {}
     for (const [key, value] of Object.entries(body)) {
@@ -409,6 +483,7 @@ export async function createApp(options: AppOptions) {
   })
 
   app.get('/api/socket', { websocket: true }, (socket, request) => {
+    socketTokens.set(socket, tokenOf(request))
     const token = tokenOf(request)
     const member = token ? service.store.memberByToken(token) : undefined
     if (!member) {

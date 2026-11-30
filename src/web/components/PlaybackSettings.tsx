@@ -10,7 +10,7 @@ export function PlaybackSettings() {
   const [rate, setRate] = useState(speechRate)
   return <section className="panel-section playback-settings" aria-labelledby={`${id}-heading`}>
     <h3 id={`${id}-heading`}>{t('playbackSettings')}</h3>
-    <p className="panel-note">Playback changes apply immediately across groups in this browser.</p>
+    <p className="panel-note">{t('playbackHelp')}</p>
     {!speech.cloud && <label className="panel-field">{t('voice')}
       <select className="panel-select" value={voice} onChange={(event) => { setVoice(event.target.value); setPreferredVoice(state.me.language, event.target.value) }}>
         <option value="">{t('automaticVoice')}</option>

@@ -24,11 +24,12 @@ export default function App() {
   const authenticated = (result: AuthResult) => {
     saveAccount(result); setAccount(result); setAuthOpen(false); setAuthIdentity(undefined)
     localStorage.removeItem('common-ground.logged-out')
-    const next = [...getSessions().filter((item) => item.profileId !== result.account.id), ...result.sessions]
+    const next = result.sessions
     saveSessions(next, result.sessions[0]?.token ?? null); setSessions(next); setActiveToken(result.sessions[0]?.token ?? null)
   }
   const logout = () => {
     if (account) void publicApi.logout(account.token).catch(() => undefined)
+    saveSessions([], null); setSessions([]); setActiveToken(null)
     saveAccount(null); setAccount(null); setAuthIdentity(undefined); setAuthOpen(true)
     localStorage.setItem('common-ground.logged-out', 'true')
   }
@@ -57,6 +58,6 @@ export default function App() {
   if (joiningInvite) return <Home onLogout={logout} identity={activeSession} sessions={sessions} initialMode="join" onBack={clearInvite} onSessionsChange={onSessionsChange} />
 
   return activeSession
-    ? <GroupScreen key={activeSession.token} session={activeSession} sessions={sessions} onLogin={() => { setAuthIdentity(activeSession); setAuthOpen(true) }} onLogout={logout} onSelectSession={(session) => { if (account && session.profileId !== account.account.id) { saveAccount(null); setAccount(null) }; activateSession(session.token); setActiveToken(session.token) }} onLeave={onSessionRemoved} onSessionsChange={onSessionsChange} />
+    ? <GroupScreen key={`${activeSession.groupId}:${activeSession.memberId}`} session={activeSession} sessions={sessions} onLogin={() => { setAuthIdentity(activeSession); setAuthOpen(true) }} onLogout={logout} onSelectSession={(session) => { if (account && session.profileId !== account.account.id) { saveAccount(null); setAccount(null) }; activateSession(session.token); setActiveToken(session.token) }} onLeave={onSessionRemoved} onSessionsChange={onSessionsChange} />
     : <Home onLogout={logout} sessions={sessions} onSessionsChange={onSessionsChange} />
 }

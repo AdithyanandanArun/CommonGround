@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react'
 import { Bell, LogOut, MessagesSquare, Settings, Users, Vote, Phone, Menu, X, Search, Plus, Info } from 'lucide-react'
 import type { Session } from '../../shared/api'
 import { Home } from './Home'
-import { readVisit, saveVisit } from '../lib/visits'
+import { readVisit, saveVisit, loadVisit } from '../lib/visits'
 import { Composer } from '../voice/Composer'
 import { NotificationsPanel } from '../panels/NotificationsPanel'
 import { PhonePanel } from '../panels/PhonePanel'
@@ -39,6 +39,8 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
   const [search, setSearch] = useState('')
   const [homeMode, setHomeMode] = useState<'create' | 'join' | null>(null)
   const [previousVisit, setPreviousVisit] = useState(() => readVisit(session))
+  const [visitLoading, setVisitLoading] = useState(true)
+  useEffect(() => { let current = true; void loadVisit(session).then((visit) => { if (current) { setPreviousVisit(visit); setVisitLoading(false) } }); return () => { current = false } }, [session.groupId, session.memberId])
   const spokenRecapEntry = useRef(-1)
   const [recapEntry, setRecapEntry] = useState(0)
   const [active, setActive] = useState(() => document.visibilityState === 'visible' && document.hasFocus())
@@ -47,6 +49,8 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
   const homeModeRef = useRef(homeMode)
   homeModeRef.current = homeMode
   if (group.state && activeRef.current && !homeMode) lastActiveState.current = group.state
+  const currentConnection = useRef({session,refresh:group.refresh})
+  currentConnection.current = {session,refresh:group.refresh}
   const activity = useRef({ pause: () => {}, resume: () => {} })
   useEffect(() => {
     let generation = 0
@@ -55,7 +59,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
       generation += 1
       returning = false
       if (!activeRef.current) return
-      if (lastActiveState.current) saveVisit(session, lastActiveState.current)
+      if (lastActiveState.current) saveVisit(currentConnection.current.session, lastActiveState.current)
       activeRef.current = false
       setActive(false)
     }
@@ -63,14 +67,14 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
       if (activeRef.current || returning || homeModeRef.current || document.visibilityState !== 'visible' || !document.hasFocus()) return
       returning = true
       const epoch = ++generation
-      const visit = readVisit(session)
+      const visit = loadVisit(currentConnection.current.session)
       // Refresh first so a returning member hears the current result of changes,
       // rather than an intermediate state from a disconnected socket.
-      void group.refresh().catch(() => undefined).then(() => {
+      void Promise.all([currentConnection.current.refresh().catch(() => undefined), visit]).then(([, snapshot]) => {
         if (epoch !== generation || homeModeRef.current || document.visibilityState !== 'visible' || !document.hasFocus()) return
         returning = false
         activeRef.current = true
-        setPreviousVisit(visit)
+        setPreviousVisit(snapshot)
         setRecapEntry((entry) => entry + 1)
         setActive(true)
       })
@@ -83,13 +87,13 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     document.addEventListener('visibilitychange', visibility)
     return () => {
       generation += 1
-      if (activeRef.current && lastActiveState.current) saveVisit(session, lastActiveState.current)
+      if (activeRef.current && lastActiveState.current) saveVisit(currentConnection.current.session, lastActiveState.current)
       window.removeEventListener('pagehide', pause)
       window.removeEventListener('blur', pause)
       window.removeEventListener('focus', resume)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [session.profileId, session.memberId, session.groupId, group.refresh])
+  }, [session.profileId, session.memberId, session.groupId])
   useEffect(() => { if (homeMode) activity.current.pause(); else activity.current.resume() }, [homeMode])
   const context = useMemo(() => {
     if (!group.state) return null
@@ -204,11 +208,11 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     { id: 'phone', label: t('phone'), icon: Phone },
     { id: 'members', label: t('members'), icon: Users },
   ]
-  const leave = () => {
-    for (const item of sessions) if (item.groupId === session.groupId) removeSession(item.token)
-    onLeave()
+  const leave = async () => {
+    if (!window.confirm(t('leaveConfirm'))) return
+    await context.run(async () => { await group.api.leaveGroup(); removeSession(session.token); onLeave() })
   }
-  const panel = tab === 'decisions' ? <DecisionsPanel /> : tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'group-settings' ? <><GroupSettingsPanel onDeleted={() => { removeGroupSessions(session.groupId); onLeave() }} /><button className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button></> : tab === 'settings' ? <SettingsPanel /> : null
+  const panel = tab === 'decisions' ? <DecisionsPanel /> : tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'group-settings' ? <><GroupSettingsPanel onDeleted={() => { removeGroupSessions(session.groupId); onLeave() }} /><button className="button button-warn leave-button" disabled={busy} onClick={() => void leave()}><LogOut aria-hidden="true" />{t('leave')}</button></> : tab === 'settings' ? <SettingsPanel /> : null
 
   const initials = (name: string) => name.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const groups = [...new Map(sessions.filter((item) => (item.profileId ?? item.memberId) === (session.profileId ?? session.memberId)).map((item) => [item.groupId, item.groupId === session.groupId ? session : item])).values()]
@@ -231,11 +235,11 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
         </aside>
         {sidebarOpen && <button className="sidebar-scrim" tabIndex={-1} onClick={() => setSidebarOpen(false)} aria-label={t('back')} />}
         <main className="chat-panel" inert={Boolean(activeDrawer)}>
-          <header className="chat-header"><button className="icon-button mobile-only" aria-label={t('conversation')} onClick={() => setSidebarOpen(true)}><Menu /></button><span className="avatar avatar-blue">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} onClick={() => setNotificationsOpen((open) => !open)}><Bell />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button className="icon-button" title={t('phone')} aria-label={t('phone')} onClick={() => openTab('phone')}><Phone /></button><button className="icon-button" title="Group settings" aria-label="Group settings" aria-pressed={tab === 'group-settings'} onClick={() => openTab('group-settings')}><Info /></button></div></header>
-          <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => openTab(id)}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label="Invite members" title="Invite members" onClick={() => setShowInvite(true)}><Plus size={18} /><span>Invite</span></button></nav>
+          <header className="chat-header"><button className="icon-button mobile-only" aria-label={t('conversation')} onClick={() => setSidebarOpen(true)}><Menu /></button><span className="avatar avatar-blue">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} onClick={() => setNotificationsOpen((open) => !open)}><Bell />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button className="icon-button" title={t('phone')} aria-label={t('phone')} onClick={() => openTab('phone')}><Phone /></button><button className="icon-button" title={t('groupSettings')} aria-label={t('groupSettings')} aria-pressed={tab === 'group-settings'} onClick={() => openTab('group-settings')}><Info /></button></div></header>
+          <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => openTab(id)}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label={t('inviteMembers')} title={t('inviteMembers')} onClick={() => setShowInvite(true)}><Plus size={18} /><span>{t('invite')}</span></button></nav>
           {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
           {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
-          {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <><ListenLatest /><MessageList /><Composer /></>}
+          {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <>{!visitLoading && <ListenLatest />}<MessageList /><Composer /></>}
 
         </main>
 
