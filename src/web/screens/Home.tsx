@@ -82,10 +82,9 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
   }
 
   return <main className="home-shell">
-    <div className="home-layout">
     <section className="home-card" aria-labelledby="home-title">
       {onBack && !mode && <button className="text-button" onClick={onBack}><ArrowLeft />{t('back')}</button>}
-      <div className="home-brand"><span className="logo-mark" aria-hidden="true"><span /><span /><span /></span><span>Common Ground</span></div>
+      <div className="brand-mark"><Users aria-hidden="true" /><span>Common Ground</span></div>
       {account && onLogout && <button className="text-button" onClick={onLogout}>Log out ({account.account.name})</button>}
       <h1 id="home-title">{t('appName')}</h1>
       <p className="home-tagline">{t('tagline')}</p>
@@ -115,50 +114,5 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
       </form>}
       {error && <p className="alert-banner" role="alert">{error}</p>}
     </section>
-    <svg className="home-preview" viewBox="0 0 480 360" aria-hidden="true" focusable="false">
-      <rect x="12" y="12" width="102" height="336" rx="16" fill="#faf5eb" stroke="#e4dccd" />
-      <rect x="22" y="24" width="24" height="24" rx="7" fill="#223559" />
-      <circle cx="34" cy="74" r="10" fill="#cfd8e8" />
-      <rect x="50" y="71" width="50" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="18" y="96" width="90" height="32" rx="10" fill="#223559" />
-      <circle cx="34" cy="112" r="10" fill="#7f97c0" />
-      <rect x="50" y="109" width="46" height="6" rx="3" fill="#e4eaf4" />
-      <circle cx="34" cy="150" r="10" fill="#cfd8e8" />
-      <rect x="50" y="147" width="44" height="6" rx="3" fill="#d3c9b6" />
-      <circle cx="34" cy="188" r="10" fill="#cfd8e8" />
-      <rect x="50" y="185" width="48" height="6" rx="3" fill="#d3c9b6" />
-
-      <rect x="124" y="12" width="204" height="336" rx="16" fill="#fffcf7" stroke="#e4dccd" />
-      <rect x="136" y="68" width="136" height="44" rx="12" fill="#f5eee1" />
-      <rect x="148" y="82" width="108" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="148" y="95" width="72" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="180" y="126" width="136" height="44" rx="12" fill="#223559" />
-      <rect x="192" y="140" width="108" height="6" rx="3" fill="#cfd8e8" />
-      <rect x="192" y="153" width="72" height="6" rx="3" fill="#cfd8e8" />
-      <rect x="136" y="184" width="92" height="30" rx="12" fill="#f5eee1" />
-      <rect x="148" y="196" width="64" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="136" y="296" width="180" height="40" rx="20" fill="#f0f3f9" />
-      <rect x="199" y="310" width="4" height="12" rx="2" fill="#3b5a8c" />
-      <rect x="208" y="305" width="4" height="22" rx="2" fill="#3b5a8c" />
-      <rect x="217" y="308" width="4" height="16" rx="2" fill="#3b5a8c" />
-      <rect x="226" y="303" width="4" height="26" rx="2" fill="#3b5a8c" />
-      <rect x="235" y="308" width="4" height="16" rx="2" fill="#3b5a8c" />
-      <rect x="244" y="305" width="4" height="22" rx="2" fill="#3b5a8c" />
-      <rect x="253" y="310" width="4" height="12" rx="2" fill="#3b5a8c" />
-
-      <rect x="338" y="12" width="130" height="336" rx="16" fill="#faf5eb" stroke="#e4dccd" />
-      <rect x="348" y="24" width="110" height="56" rx="10" fill="#fffcf7" stroke="#e4dccd" />
-      <rect x="348" y="24" width="4" height="56" rx="2" fill="#3d7658" />
-      <rect x="362" y="40" width="80" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="362" y="55" width="54" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="348" y="92" width="110" height="56" rx="10" fill="#fdf3ee" stroke="#e4b7a7" />
-      <rect x="348" y="92" width="4" height="56" rx="2" fill="#a9472f" />
-      <rect x="362" y="108" width="80" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="362" y="123" width="54" height="6" rx="3" fill="#d3c9b6" />
-      <rect x="348" y="160" width="110" height="44" rx="10" fill="#fffcf7" stroke="#e4dccd" />
-      <rect x="348" y="160" width="4" height="44" rx="2" fill="#3b5a8c" />
-      <rect x="362" y="179" width="74" height="6" rx="3" fill="#d3c9b6" />
-    </svg>
-    </div>
   </main>
 }

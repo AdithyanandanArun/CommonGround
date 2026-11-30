@@ -25,7 +25,7 @@ export function DecisionCard({ decision }: { decision: DecisionView }) {
   const statusKey = confirmed ? 'statusAgreed' : decision.status === 'withdrawn' ? 'statusWithdrawn' : decision.status === 'reopened' || decision.status === 'agreed' ? 'statusReopened' : 'statusOpen'
   const reason = (value: string) => value === 'objection' ? t('kindObject') : value === 'withdrawn' ? t('statusWithdrawn') : value
   return <article className={`decision-card simple-decision status-${decision.status}`}>
-    <div className="decision-heading"><span className={`status-badge badge-${confirmed ? 'agreed' : decision.status === 'agreed' ? 'reopened' : decision.status}`}>{confirmed && <Check size={14} aria-hidden="true" />}{t(statusKey)}</span>{authorName && <span className="decision-byline">{authorName}</span>}</div>
+    <div className="decision-heading"><span className={`status-badge badge-${confirmed ? 'agreed' : decision.status === 'agreed' ? 'reopened' : decision.status}`}>{confirmed && <Check size={14} />}{t(statusKey)}</span>{authorName && <span className="decision-byline">{authorName}</span>}</div>
     {oldArrangement && <p className="decision-context-label">{t('previousArrangement')}</p>}
     <h3 className={`decision-text ${oldArrangement ? 'superseded-text' : ''}`} lang={language}>{text}</h3>
     {oldArrangement && version?.reason && <p className="decision-change-note">{reason(version.reason)}</p>}
@@ -36,11 +36,11 @@ export function DecisionCard({ decision }: { decision: DecisionView }) {
     <div className="decision-main-actions">
       {text && translated && !oldArrangement && <ListenButton text={confirmed ? `${t('statusAgreed')}. ${text}` : `${t('notDecidedYet')}. ${text}`} language={language} />}
       {decision.status !== 'withdrawn' && <div className="decision-actions">
-        <button type="button" className={`button vote-button ${ownVote === 'agree' ? 'selected' : ''}`} aria-pressed={ownVote === 'agree'} disabled={busy || !canVote || ownVote === 'agree'} onClick={() => void run(() => api.vote(decision.id, 'agree', version?.number ?? 1))}>{ownVote === 'agree' && <Check size={16} aria-hidden="true" />}{t('agree')}</button>
-        <button type="button" className={`button vote-button ${ownVote === 'object' ? 'selected' : ''}`} aria-pressed={ownVote === 'object'} disabled={busy || !canVote || ownVote === 'object'} onClick={() => void run(() => api.vote(decision.id, 'object', version?.number ?? 1))}>{t('object')}</button>
+        <button className={`button vote-button ${ownVote === 'agree' ? 'selected' : ''}`} aria-pressed={ownVote === 'agree'} disabled={busy || !canVote || ownVote === 'agree'} onClick={() => void run(() => api.vote(decision.id, 'agree', version?.number ?? 1))}>{ownVote === 'agree' && <Check size={16} />}{t('agree')}</button>
+        <button className={`button vote-button ${ownVote === 'object' ? 'selected' : ''}`} aria-pressed={ownVote === 'object'} disabled={busy || !canVote || ownVote === 'object'} onClick={() => void run(() => api.vote(decision.id, 'object', version?.number ?? 1))}>{t('object')}</button>
       </div>}
     </div>
-    {confirmed && decision.unacknowledged.includes(state.me.id) && version && <button type="button" className="text-button acknowledge-plan" disabled={busy} onClick={() => void run(() => api.acknowledge(decision.id, version.number))}><Headphones size={16} aria-hidden="true" />{t('acknowledge')}</button>}
+    {confirmed && decision.unacknowledged.includes(state.me.id) && version && <button className="text-button acknowledge-plan" disabled={busy} onClick={() => void run(() => api.acknowledge(decision.id, version.number))}><Headphones size={16} />{t('acknowledge')}</button>}
     <details className="decision-more"><summary>{t('detailsRecordings')}</summary>
       <dl className="decision-metadata">
         <div><dt>{t('version')}</dt><dd>{version?.number ?? 1}</dd></div>
@@ -49,9 +49,9 @@ export function DecisionCard({ decision }: { decision: DecisionView }) {
         {confirmed && <div><dt>{t('acknowledgedBy')}</dt><dd>{version?.acknowledgements.map((entry) => name(entry.memberId)).join(', ') || t('nobodyYet')}</dd></div>}
       </dl>
       {recordings.length > 0 && <div className="decision-recordings">{recordings.map((message) => <AudioButton key={message.id} src={api.audioUrl(message.id)} label={`${name(message.memberId)}’s recording`} />)}</div>}
-      <button type="button" className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}{t('history')}</button>
+      <button className="history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? <ChevronUp /> : <ChevronDown />}{t('history')}</button>
       {historyOpen && <ol className="history-list">{decision.versions.map((item) => <li key={item.number}><strong>{t('version')} {item.number}:</strong> {item.text}{item.reason && <span className="history-reason">{reason(item.reason)}</span>}</li>)}</ol>}
-      {state.me.id === decision.authorId && decision.status !== 'withdrawn' && <button type="button" className="text-button withdraw-plan" disabled={busy} onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}>{t('withdraw')}</button>}
+      {state.me.id === decision.authorId && decision.status !== 'withdrawn' && <button className="text-button withdraw-plan" disabled={busy} onClick={() => void run(() => api.withdraw(decision.id, 'withdrawn'))}>{t('withdraw')}</button>}
     </details>
   </article>
 }

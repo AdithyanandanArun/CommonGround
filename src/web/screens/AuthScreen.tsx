@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { LANGUAGES, type Language, type AuthResult, type Session } from '../../shared/api'
 import { languageNames, translator } from '../i18n'
 import { publicApi } from '../lib/api'
-import '../styles/auth.css'
 
 export function AuthScreen({ identity, onDone, onBack }: { identity?: Session; onDone: (result: AuthResult) => void; onBack?: () => void }) {
   const [recovery, setRecovery] = useState(false)
@@ -32,11 +31,11 @@ export function AuthScreen({ identity, onDone, onBack }: { identity?: Session; o
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not sign in') }
     finally { setBusy(false) }
   }
-  if (created) return <main className="auth-screen"><section className="auth-card" aria-labelledby="auth-title"><h1 id="auth-title">{t('saveRecoveryTitle')}</h1><p>{t('recoveryHelp')}</p><pre className="recovery-codes">{created.recoveryCodes?.join('\n')}</pre><button className="button button-primary button-large" onClick={() => onDone(created)}>{t('codesSaved')}</button></section></main>
-  return <main className="auth-screen"><section className="auth-card" aria-labelledby="auth-title">
-    <div className="auth-brand"><span className="auth-logo" aria-hidden="true"><span /><span /><span /></span>Common Ground</div>
-    <h1 id="auth-title">{recovery ? t('resetPassword') : register ? t('createAccount') : t('welcomeBack')}</h1>
-    <p className="auth-tagline">{t('accountTagline')}</p>
+  if (created) return <main className="home-shell"><section className="home-card"><h1>{t('saveRecoveryTitle')}</h1><p>{t('recoveryHelp')}</p><pre className="recovery-codes">{created.recoveryCodes?.join('\n')}</pre><button className="button button-primary" onClick={() => onDone(created)}>{t('codesSaved')}</button></section></main>
+  return <main className="home-shell"><section className="home-card">
+    <div className="brand-mark">Common Ground</div>
+    <h1>{recovery ? t('resetPassword') : register ? t('createAccount') : t('welcomeBack')}</h1>
+    <p className="home-tagline">{t('accountTagline')}</p>
     <form className="entry-form" onSubmit={submit}>
       {register && !recovery && <label>{t('yourName')}<input required maxLength={40} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></label>}
       {register && !recovery && <label>{t('preferredLanguage')}<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>{LANGUAGES.map((language) => <option key={language} value={language}>{languageNames[language]}</option>)}</select></label>}

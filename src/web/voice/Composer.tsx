@@ -95,7 +95,7 @@ export function Composer({ onCreateGroup, onOpenSettings }: Props) {
     .filter((value) => value.length > 0)
 
   return (
-    <section className={`voice-composer ${recording ? 'is-recording' : ''} ${preparing ? 'is-preparing' : ''}`} aria-label={t('conversation')}>
+    <section className="voice-composer">
       {recorder.status === 'unavailable' && (
         <p className="voice-note" role="status">
           {t('microphoneBlocked')}
@@ -105,7 +105,7 @@ export function Composer({ onCreateGroup, onOpenSettings }: Props) {
       {recorder.error && <p className="voice-note" role="alert">{t(recorder.error)}</p>}
       {transcriptionReady && !preparing && <p className="recording-help">{t('recordingHint')}</p>}
       {preparing && <p role="status" className="recording-help">{t(hasText ? 'preparingAudio' : 'transcribing')}</p>}
-      {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 aria-hidden="true" /></button></div>}
+      {recordingClip && preview?.clip === recordingClip && !preparing && <div className="recording-preview"><AudioButton src={preview.url} /><button type="button" className="icon-button" aria-label={t('discardRecording')} title={t('discardRecording')} onClick={() => { recorder.cancel(); setClip(undefined); pendingClip.current = Promise.resolve(undefined) }}><Trash2 /></button></div>}
       <textarea
         ref={textareaRef}
         className="voice-field voice-textarea"
@@ -147,7 +147,6 @@ export function Composer({ onCreateGroup, onOpenSettings }: Props) {
         onClick={toggleMic}
       >
         {starting ? <LoaderCircle className="spin" aria-hidden="true" size={28} /> : recording ? <Square aria-hidden="true" size={28} /> : <Mic aria-hidden="true" size={28} />}
-        {recording && <span className="rec-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
         <span>{starting ? t('startingMicrophone') : recording ? `${t('recording')} ${formatSeconds(recorder.seconds)} · ${t('stop')}` : t('tapToSpeak')}</span>
       </button>
         <button type="button" className="voice-button voice-primary" disabled={!canSend} onClick={() => void send()}>

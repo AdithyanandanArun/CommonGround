@@ -50,15 +50,15 @@ export function ListenLatest() {
     if (full && ready && requestedFull.current) { requestedFull.current = false; speech.speakParts(parts) }
   }, [full, ready, signature])
 
-  return <section className={`listen-latest plan-recap ${speech.speaking ? 'is-speaking' : ''}`} aria-label={t(previous ? 'missedUpdates' : 'hearPlan')}>
+  return <section className="listen-latest plan-recap" aria-label={t(previous ? 'missedUpdates' : 'hearPlan')}>
     <div className="plan-recap-copy"><strong>{full || !previous ? t('conversationSummary') : t('missedUpdates')}</strong>
       <p className="plan-narrative">{parts.map((part, index) => <span key={index} lang={part.language}>{part.text} </span>)}</p>
-      {previous && <button type="button" className="text-button full-plan-button" onClick={() => { requestedFull.current = true; setFull(true); if (full && ready) { requestedFull.current = false; speech.speakParts(parts) } }} disabled={!speech.available}>{t('hearFullPlan')}</button>}
+      {previous && <button className="text-button full-plan-button" onClick={() => { requestedFull.current = true; setFull(true); if (full && ready) { requestedFull.current = false; speech.speakParts(parts) } }} disabled={!speech.available}>{t('hearFullPlan')}</button>}
       {preparingSummary && <p role="status">{t('preparingSummary')}</p>}
       {summary?.ready === false && <p role="status">{t('waitingTranslation')}</p>}
       {speech.loading && <p className="playback-status" role="status">{t('generatingAudio')}</p>}
       {(!speech.available || speech.error) && <p role="status" className="speech-note">{t(!speech.available ? 'voiceUnavailable' : speech.error ?? 'speechFailed')}</p>}
     </div>
-    <button type="button" className="button button-primary" disabled={!speech.available || preparingSummary || summary?.ready === false || !hasUpdates && !speech.speaking} onClick={() => speech.speaking ? speech.stop() : speech.speakParts(parts)}>{speech.speaking ? <CircleStop aria-hidden="true" /> : <Play aria-hidden="true" />}{speech.speaking ? t('stop') : t('listen')}</button>
+    <button className="button button-primary" disabled={!speech.available || preparingSummary || summary?.ready === false || !hasUpdates && !speech.speaking} onClick={() => speech.speaking ? speech.stop() : speech.speakParts(parts)}>{speech.speaking ? <CircleStop aria-hidden="true" /> : <Play aria-hidden="true" />}{speech.speaking ? t('stop') : t('listen')}</button>
   </section>
 }
