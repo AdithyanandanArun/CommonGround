@@ -1,6 +1,7 @@
 import type { Strings } from './en'
 
 export const ml: Strings = {
+  summaryAgreedBy: 'സമ്മതിച്ചവർ: {names}.',
   appName: 'Common Ground',
   tagline: 'ഓരോരുത്തരും തീരുമാനം കേൾക്കും, തങ്ങളുടെ സ്വന്തം ഭാഷയിൽ.',
   tryDemo: 'ഡെമോ കുടുംബം കാണുക',

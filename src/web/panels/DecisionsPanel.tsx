@@ -10,14 +10,14 @@ export function DecisionsPanel() {
   const constraints = state.messages.filter((message) => message.status === 'posted' && message.kind === 'constraint' && !message.decisionId)
   return <section className="panel-root center-decisions">
     <h2>{t('commonDecisions')}</h2>
-    <section className="panel-section current-plan-details" aria-label={t('readPlan')}>
-      <h3>{t('readPlan')}</h3>
+    <details className="panel-section current-plan-details" aria-label={t('readPlan')}>
+      <summary>{t('readPlan')}</summary>
       <p className="panel-note">{t('planFor')} {state.group.name}</p>
       {plan.sections.length ? plan.sections.map((section) => <div className="recap-section" key={section.title}>
         <h4>{section.title}</h4>
         <ul>{section.items.map((item) => <li key={item.id}>{item.text}</li>)}</ul>
       </div>) : <p>{t('noDecisions')}</p>}
-    </section>
+    </details>
     {state.decisions.length > 0 && <DecisionList />}
     {constraints.length > 0 && <section className="panel-section"><h3>Availability and constraints</h3>{constraints.map((message) => <p key={message.id}><strong>{state.members.find((member) => member.id === message.memberId)?.name}:</strong> {message.translations[state.me.language] ?? message.text}</p>)}</section>}
     {discussions.length > 0 && <section className="panel-section question-responses"><h3>Responses to questions and updates</h3><p className="panel-note">These are explicit replies from members, separate from agreement on a plan.</p>{discussions.map((message) => <article className="panel-item" key={message.id}><p><strong>{state.members.find((member) => member.id === message.memberId)?.name}:</strong> {message.translations[state.me.language] ?? message.text}</p><MessageResponses message={message} /></article>)}</section>}

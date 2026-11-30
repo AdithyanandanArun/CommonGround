@@ -1,13 +1,13 @@
 import type { GroupState, Language } from '../../shared/api'
 import { translator } from '../i18n'
-import { decisionTopic, isPlanConfirmed, hasPlanUpdates, planNarrative } from './planNarrative'
+import { decisionTopic, decisionVoteSignature, isPlanConfirmed, hasPlanUpdates, planNarrative } from './planNarrative'
 import { localizedDecision } from './text'
 
-export type PlanVisit = { decisions: Record<string, { version: number; status: string; confirmed?: boolean }>; messageIds?: string[] }
+export type PlanVisit = { decisions: Record<string, { version: number; status: string; confirmed?: boolean; votes?: string }>; messageIds?: string[] }
 export type SpokenPart = { text: string; language: Language }
 
 export function planSnapshot(state: GroupState): PlanVisit {
-  return { messageIds: state.messages.filter((message) => message.status === 'posted').map((message) => message.id), decisions: Object.fromEntries(state.decisions.map((decision) => [decision.id, { version: decision.versions.at(-1)?.number ?? 0, status: decision.status, confirmed: isPlanConfirmed(state, decision) }])) }
+  return { messageIds: state.messages.filter((message) => message.status === 'posted').map((message) => message.id), decisions: Object.fromEntries(state.decisions.map((decision) => [decision.id, { version: decision.versions.at(-1)?.number ?? 0, status: decision.status, confirmed: isPlanConfirmed(state, decision), votes: decisionVoteSignature(decision) }])) }
 }
 
 export function buildPlan(state: GroupState, previous?: PlanVisit) {

@@ -154,5 +154,5 @@ export type SpeechAudio = { audios: string[] }
 export type LocalAccount = { id: string; name: string; email: string; language: Language }
 export type AuthResult = { account: LocalAccount; token: string; sessions: Session[] }
 
-export type ConversationSummary = { text: string; language: Language; hasUpdates: boolean; source: 'ai' | 'fallback'; messageCount: number }
+export type ConversationSummary = { ready?: boolean; text: string; language: Language; hasUpdates: boolean; source: 'ai' | 'fallback' | 'plan'; messageCount: number }
 export type InboxEntry = { groupId: string; unreadCount: number }

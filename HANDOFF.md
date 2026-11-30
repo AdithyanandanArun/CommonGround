@@ -4,7 +4,7 @@ Updated 30 November 2026. This is the Scaler × Wispr Flow hackathon prototype, 
 
 ## Current product decisions
 
-- Keep the black and electric-blue conversation layout derived from the supplied design. The standalone group-icon picker was rolled back at the user's request; its source and unused styles were removed.
+- Use the Y2K silver/lavender/cobalt interface requested after testing; this supersedes the black/electric-blue design. The standalone group-icon picker was rolled back at the user's request; its source and unused styles were removed.
 - Demo members default to English. Signup and general settings now support English, Hindi, Tamil and Malayalam; this supersedes the earlier English-only user preference.
 - Use one team-owned Sarvam key on the server. Ordinary users never enter API keys.
 - Sarvam now supplies speech recognition, translation, contextual interpretation and summaries from the team-owned server key. Anthropic remains optional. Rules and curated phrases are fallbacks when model services are unavailable.
@@ -72,7 +72,7 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 
 ## Verification
 
-- 178 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
+- 181 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
 - Type checking and production builds pass.
 - Sarvam English TTS and transcription were verified live using a short synthetic clip. Real microphone quality and accents require human testing.
 - Browser checks cover mic-to-confirmation and generated playback using mocked speech responses; selective reopening, replacement narration, inactive-tab snapshots, silence on unchanged return and explicit full-plan playback also pass.
@@ -103,7 +103,7 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 - STT sends `language_code=unknown`, retaining the detected source language independently of the listener preference. Typed native-script text is also detected. Original recordings remain available separately.
 - Arbitrary posted text is translated into the other supported languages with `sarvam-translate:v1`; results are cached in SQLite and pushed to group members. The most recent untranslated messages backfill on opening a group. Missing translations stay explicit and never silently play the source text as though translated.
 - Sarvam `sarvam-105b` interprets messages using recent conversation and current plans. Normal send only asks users to review their words; manual kind, target, affected-member and dependency controls sit inside optional advanced settings. Edited text is interpreted again at send time. Ambiguous agreement posts as conversation instead of casting an arbitrary vote. Version changes during inference reject stale actions.
-- Conversation summaries now cover ordinary chat as well as decisions. They refresh after posted changes, respect the absence snapshot, and remain silent on unchanged returns. Summaries are generated in English, checked against their evidence, then translated for delivery. Invalid, unsupported or unavailable generation falls back to grounded plan text and short attributed excerpts, explicitly labelled Basic recap. A model checking another model is not a guarantee of correctness; review real conversations.
+- Conversation summaries now cover ordinary chat as well as decisions. They refresh after posted changes, respect the absence snapshot, and remain silent on unchanged returns. Ordinary-chat summaries are generated in English, checked against their evidence, then translated for delivery. Formal-plan summaries now use canonical current decision state directly. Invalid, unsupported or unavailable generation falls back to grounded plan text and short attributed excerpts, with grounded fallback text. The product UI no longer exposes the model implementation notice. A model checking another model is not a guarantee of correctness; review real conversations.
 - Decisions render in the central workspace; the old right sidebar is removed from the screen. Group rows show numeric unread-message badges rather than decision counts.
 - Read positions are stored per membership in SQLite. Opening the active conversation marks only the latest rendered posted message read; own messages and drafts never count as unread. Other-group counts poll every five seconds. Read status means opened messages, not proof of listening or agreement.
 - Phone shows every member's unread/online state and pending plan acknowledgements. Call (demo) requires explicit group call consent, a phone number and a confirmed plan needing acknowledgement. Manual calls are always simulated; no real outbound integration was enabled.
@@ -124,6 +124,16 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 - Constraints and availability appear in Decisions alongside plans. Repeated empty-decision text was removed.
 - Romanised Indic text is normalized through Sarvam `/transliterate` before translation. The live check exposed a seriously incorrect direct translation of Latin-script Malayalam; the normalized path preserved the intended “go with Irha” meaning. Original text and recordings stay unchanged. Native-script renderings and recipient translations are cached; invalid normalization leaves translation unavailable rather than fabricating delivery.
 - Regressions reproduce the exact four-message report, verify a single agreed plan and explicit votes, idempotent repair, persisted question response changes, plan reopening, stale/cross-group protection, and normalization before translation. Browser tests confirm repaired Decisions, inline replies, reload persistence and 360/390px controls.
+
+## Simplified decisions, agreement summaries and Y2K theme
+
+- Pre-change fixes were pushed as `3a8a147` (`fix: recover missed agreements and add inline message responses`) before starting this redesign.
+- Decision cards now lead with one attributed arrangement, a compact approval count and names, and outstanding responses. Versions, acknowledgement details, original recordings and history sit under Details & recordings. Recording buttons identify the speaker. The current-details overview is collapsed by default, avoiding duplicate plan text.
+- English first-person commitments are attributed to the speaker for display and narration (for example “But, I can go…” becomes “Sara can go…”). Stored transcripts and original audio are unchanged; revised plans use their current proposer.
+- Formal summaries read confirmed arrangements and approving member names directly from the engine, without depending on an AI paraphrase. They omit obsolete informational questions and repeated constraints. No-key fallback and model outages cannot erase a known agreement. Ordinary chat can still use verified model summaries.
+- Visit snapshots now include a stable vote signature. Additional explicit approval is reflected even when a decision stays agreed. An unchanged return stays silent. Client summary refresh also observes vote changes, speaker names and recipient translations. Summaries awaiting a translation are not automatically spoken; they refresh when delivery text arrives.
+- `src/web/styles/y2k.css` is the active visual layer: silver chrome, lavender workspace, cobalt gradients, lime confirmation panels, beveled controls, and high-contrast text. Existing responsive navigation and recording controls remain functional. No external fonts or bitmap assets are required.
+- Browser checks cover the canonical agreement summary, compact cards, accessible expanded details, mobile menu/focus, general playback settings and 360–1500px layouts. The 181 automated tests include regressions for explicit approval names, repeated-context removal, and new approvals on already agreed arrangements.
 
 ## Remaining work and limits
 

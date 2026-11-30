@@ -803,3 +803,51 @@ it('does not attach an older unlinked agreement to a plan proposed later', async
   expect(plan.status).toBe('open')
   expect(plan.versions[0]?.votes.some((vote) => vote.memberId === guest.memberId)).toBe(false)
 })
+
+it('summarizes the agreed arrangement and approving members without repeating old context or questions', async () => {
+  const owner = (await send('POST', '/groups', { groupName: 'Readable plan', name: 'Rahul', language: 'en' })).data as Session
+  const inviteCode = (await stateOf(owner)).group.inviteCode
+  const sara = (await send('POST', '/join', { inviteCode, name: 'Sara', language: 'en' })).data as Session
+  const irha = (await send('POST', '/join', { inviteCode, name: 'Irha', language: 'en' })).data as Session
+  await say(owner, 'I cannot come tomorrow.', { kind: 'constraint', affectedMemberIds: [], dependsOn: [] })
+  await say(irha, 'Why can Rahul not come tomorrow?', { kind: 'question', affectedMemberIds: [], dependsOn: [] })
+  await say(sara, 'But, I can go with Irha.', { kind: 'commitment', affectedMemberIds: [sara.memberId, irha.memberId], dependsOn: [] })
+  const decision = (await stateOf(owner)).decisions[0]!
+  await send('POST', `/decisions/${decision.id}/vote`, { choice: 'agree', version: 1 }, owner.token)
+  const summary = (await send('POST', '/summary', {}, owner.token)).data
+  expect(summary.source).toBe('plan')
+  expect(summary.text).toContain('Agreed: Sara can go with Irha.')
+  expect(summary.text).toContain('Agreed by Sara, Rahul.')
+  expect(summary.text).not.toContain('Why can Rahul')
+  expect(summary.text.match(/cannot come tomorrow/g)).toHaveLength(1)
+  expect(summary.text).not.toContain('current proposal')
+})
+
+it('includes a new explicit approval even when the arrangement was already agreed', async () => {
+  const owner = (await send('POST', '/groups', { groupName: 'Approvals', name: 'Owner', language: 'en' })).data as Session
+  const inviteCode = (await stateOf(owner)).group.inviteCode
+  const second = (await send('POST', '/join', { inviteCode, name: 'Second', language: 'en' })).data as Session
+  const third = (await send('POST', '/join', { inviteCode, name: 'Third', language: 'en' })).data as Session
+  await say(owner, "Let's meet at six.", { kind: 'proposal', affectedMemberIds: [], dependsOn: [] })
+  const decision = (await stateOf(owner)).decisions[0]!
+  await send('POST', `/decisions/${decision.id}/vote`, { choice: 'agree', version: 1 }, second.token)
+  const { planSnapshot } = await import('../web/lib/plan')
+  const previous = planSnapshot(await stateOf(owner))
+  await send('POST', `/decisions/${decision.id}/vote`, { choice: 'agree', version: 1 }, third.token)
+  const summary = (await send('POST', '/summary', { previous }, owner.token)).data
+  expect(summary.hasUpdates).toBe(true)
+  expect(summary.text).toContain('Agreed by Owner, Second, Third.')
+  const unchanged = planSnapshot(await stateOf(owner))
+  expect((await send('POST', '/summary', { previous: unchanged }, owner.token)).data.hasUpdates).toBe(false)
+})
+
+it('refreshes the canonical summary when a pending translation arrives', async () => {
+  const owner = (await send('POST', '/groups', { groupName: 'Translation timing', name: 'Sara', language: 'en' })).data as Session
+  await say(owner, 'ഞാൻ കൂടെ പോകാം.', { kind: 'commitment', affectedMemberIds: [], dependsOn: [] })
+  const before = (await send('POST', '/summary', {}, owner.token)).data
+  expect(before.ready).toBe(false)
+  db.prepare('insert or replace into translations values (?, ?, ?)').run('ഞാൻ കൂടെ പോകാം.', 'en', 'I can go along.')
+  const after = (await send('POST', '/summary', {}, owner.token)).data
+  expect(after.ready).toBe(true)
+  expect(after.text).toContain('Agreed: Sara can go along.')
+})

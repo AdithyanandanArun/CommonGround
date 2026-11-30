@@ -1,4 +1,5 @@
 export const en = {
+  summaryAgreedBy: 'Agreed by {names}.',
   appName: 'Common Ground',
   tagline: 'Everyone hears the decision, in their own language.',
   tryDemo: 'Try the demo family',

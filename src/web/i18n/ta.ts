@@ -1,6 +1,7 @@
 import type { Strings } from './en'
 
 export const ta: Strings = {
+  summaryAgreedBy: 'ஒப்புக்கொண்டவர்கள்: {names}.',
   appName: 'Common Ground',
   tagline: 'ஒவ்வொருவரும் தீர்மானத்தைத் தங்கள் சொந்த மொழியில் கேட்பார்கள்.',
   tryDemo: 'டெமோ குடும்பத்தைப் பார்க்கவும்',

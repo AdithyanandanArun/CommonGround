@@ -82,14 +82,14 @@ Updated 29 November 2026.
 | Decision engine | Majority voting, blocking objections, versions, dependencies, selective reopening |
 | Acknowledgement | Tracked separately from agreement, per decision version |
 | Groups | Creation, invites, joining, creator-only deletion, numeric unread badges and live updates |
-| Plan recap | Conversation summaries with evidence checking and a grounded fallback; missed-update playback on return, silent if unchanged |
+| Plan recap | Confirmed plans and approving members from current engine state; verified AI for ordinary chat, missed updates on return and silence if unchanged |
 | Languages | Interface and call scripts in four languages |
 | Interpretation | Contextual Sarvam interpretation on send; optional manual corrections, rules fallback and deterministic decision validation |
 | Simulated phone | Member read status and acknowledgement tracking, consented demo-call controls, keypad and retries |
 | Settings | General profile/language preferences; group-specific call consent and creator-only deletion |
 | Storage | SQLite and original recordings on a Docker volume |
 | Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 178 passing |
+| Tests | 181 passing |
 
 The demo steps above were also run in a desktop browser. A 360px-wide layout was
 checked for sideways scrolling.

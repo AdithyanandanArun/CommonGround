@@ -15,7 +15,7 @@ export function ListenLatest() {
   const requestedFull = useRef(false)
   const [full, setFull] = useState(false)
   const summaryPrevious = full ? undefined : previous
-  const signature = JSON.stringify({ language: state.me.language, messages: state.messages.filter((message) => message.status === 'posted').map(({ id, text, kind, decisionId }) => ({ id, text, kind, decisionId })), decisions: state.decisions.map(({ id, status, versions, dependsOn }) => ({ id, status, version: versions.at(-1)?.number, dependsOn })), previous: summaryPrevious })
+  const signature = JSON.stringify({ language: state.me.language, members: state.members.map(({ id, name }) => ({ id, name })), messages: state.messages.filter((message) => message.status === 'posted').map(({ id, text, kind, decisionId, responses, translations }) => ({ id, text, kind, decisionId, responses, translated: translations[state.me.language] })), decisions: state.decisions.map(({ id, status, versions, dependsOn, translations }) => ({ id, status, translated: translations[state.me.language], version: versions.at(-1)?.number, votes: versions.at(-1)?.votes, dependsOn })), previous: summaryPrevious })
   useEffect(() => {
     const controller = new AbortController()
     setPreparingSummary(true)
@@ -28,7 +28,7 @@ export function ListenLatest() {
   const summary = generated?.signature === signature ? generated.summary : undefined
   const parts = summary ? [{ text: summary.text, language: summary.language }] : recap.parts
   const hasUpdates = summary?.hasUpdates ?? recap.hasUpdates
-  const ready = !preparingSummary && Boolean(summary)
+  const ready = !preparingSummary && Boolean(summary) && summary?.ready !== false
 
 
   useEffect(() => {
@@ -55,10 +55,10 @@ export function ListenLatest() {
       <p className="plan-narrative">{parts.map((part, index) => <span key={index} lang={part.language}>{part.text} </span>)}</p>
       {previous && <button className="text-button full-plan-button" onClick={() => { requestedFull.current = true; setFull(true); if (full && ready) { requestedFull.current = false; speech.speakParts(parts) } }} disabled={!speech.available}>{t('hearFullPlan')}</button>}
       {preparingSummary && <p role="status">Preparing conversation summary…</p>}
-      {summary?.source === 'fallback' && summary.hasUpdates && state.messages.some((message) => message.status === 'posted') && <p className="panel-note">Basic recap · AI summary is unavailable.</p>}
+      {summary?.ready === false && <p role="status">Waiting for the translated plan…</p>}
       {speech.loading && <p className="playback-status" role="status">{t('generatingAudio')}</p>}
       {(!speech.available || speech.error) && <p role="status" className="speech-note">{t(!speech.available ? 'voiceUnavailable' : speech.error ?? 'speechFailed')}</p>}
     </div>
-    <button className="button button-primary" disabled={!speech.available || preparingSummary || !hasUpdates && !speech.speaking} onClick={() => speech.speaking ? speech.stop() : speech.speakParts(parts)}>{speech.speaking ? <CircleStop aria-hidden="true" /> : <Play aria-hidden="true" />}{speech.speaking ? t('stop') : t('listen')}</button>
+    <button className="button button-primary" disabled={!speech.available || preparingSummary || summary?.ready === false || !hasUpdates && !speech.speaking} onClick={() => speech.speaking ? speech.stop() : speech.speakParts(parts)}>{speech.speaking ? <CircleStop aria-hidden="true" /> : <Play aria-hidden="true" />}{speech.speaking ? t('stop') : t('listen')}</button>
   </section>
 }

@@ -2,7 +2,7 @@ import { Play, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useGroup } from '../lib/context'
 
-export function AudioButton({ src }: { src: string }) {
+export function AudioButton({ src, label }: { src: string; label?: string }) {
   const { t } = useGroup()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -50,7 +50,7 @@ export function AudioButton({ src }: { src: string }) {
     <span className="voice-audio">
       <button type="button" className="voice-button" aria-pressed={playing} onClick={toggle}>
         {playing ? <Square aria-hidden="true" size={22} /> : <Play aria-hidden="true" size={22} />}
-        <span>{t('original')}</span>
+        <span>{label ?? t('original')}</span>
       </button>
       {failed && (
         <span className="voice-error" role="alert">

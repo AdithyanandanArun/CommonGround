@@ -821,7 +821,7 @@ export function createService(options: ServiceOptions) {
 
     summary(member: MemberRow, previous?: PlanVisit) {
       const current = state(member)
-      const key = createHash('sha256').update(JSON.stringify({ group: current.group.id, language: member.language, messages: current.messages.filter((message) => message.status === 'posted'), decisions: current.decisions, previous })).digest('hex')
+      const key = createHash('sha256').update(JSON.stringify({ group: current.group.id, language: member.language, members: current.members.map(({ id, name }) => ({ id, name })), messages: current.messages.filter((message) => message.status === 'posted'), decisions: current.decisions, previous })).digest('hex')
       if (!summaries.has(key)) {
         if (summaries.size >= 100) summaries.delete(summaries.keys().next().value!)
         summaries.set(key, summarizeConversation(current, previous, intelligence).then((result) => { if (result.source === 'fallback') summaries.delete(key); return result }))

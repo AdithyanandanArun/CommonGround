@@ -1,6 +1,7 @@
 import type { Strings } from './en'
 
 export const hi: Strings = {
+  summaryAgreedBy: 'सहमति देने वाले: {names}।',
   appName: 'Common Ground',
   tagline: 'हर किसी को फैसला सुनाई दे, अपनी-अपनी भाषा में।',
   tryDemo: 'डेमो परिवार देखें',

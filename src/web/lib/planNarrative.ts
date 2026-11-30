@@ -23,6 +23,10 @@ function changeSource(state: GroupState, decision: DecisionView) {
 function substitute(text: string, values: Record<string, string>) {
   return text.replace(/\{(\w+)\}/g, (_match, key: string) => values[key] ?? '')
 }
+export function decisionVoteSignature(decision: DecisionView): string {
+  return (decision.versions.at(-1)?.votes ?? []).map((vote) => `${vote.memberId}:${vote.choice}`).sort().join('|')
+}
+
 export function isPlanConfirmed(state: GroupState, decision: DecisionView, seen = new Set<string>()): boolean {
   if (decision.status !== 'agreed' || decision.waitingOn.length > 0 || seen.has(decision.id)) return false
   const path = new Set(seen).add(decision.id)
@@ -39,7 +43,7 @@ export function decisionTopic(decision: DecisionView, t: Translate): string {
 
 function decisionChanged(state: GroupState, decision: DecisionView, previous: PlanVisit): boolean {
   const old = previous.decisions[decision.id]
-  return !old || old.version !== current(decision)?.number || old.status !== decision.status || old.confirmed !== undefined && old.confirmed !== isPlanConfirmed(state, decision)
+  return !old || old.version !== current(decision)?.number || old.status !== decision.status || old.confirmed !== undefined && old.confirmed !== isPlanConfirmed(state, decision) || old.votes !== undefined && old.votes !== decisionVoteSignature(decision)
 }
 function newConstraints(state: GroupState, previous?: PlanVisit): MessageView[] {
   const known = new Set(state.messages.filter((message) => message.kind === 'constraint' && previous?.messageIds?.includes(message.id)).map((message) => normalize(message.text)))
