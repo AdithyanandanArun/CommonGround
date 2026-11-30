@@ -19,6 +19,7 @@ import { isPlanConfirmed } from '../lib/planNarrative'
 import { localizedDecision } from '../lib/text'
 import { MessageList } from '../components/MessageList'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
+import { SignOutButton } from '../components/SignOutButton'
 
 type Tab = 'conversation' | 'decisions' | 'phone' | 'members' | 'settings'
 type Props = { session: Session; sessions: Session[]; onSelectSession: (session: Session) => void; onLeave: () => void; onSessionsChange: (sessions: Session[], token?: string | null) => void }
@@ -169,7 +170,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onSes
     for (const item of sessions) if (item.groupId === session.groupId) removeSession(item.token)
     onLeave()
   }
-  const panel = tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'settings' ? <><SettingsPanel /><button type="button" className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button></> : null
+  const panel = tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'settings' ? <><SettingsPanel /><button type="button" className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button><SignOutButton className="button button-secondary leave-button" /></> : null
 
   const initials = (name: string) => name.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const groups = [...new Map(sessions.filter((item) => (item.profileId ?? item.memberId) === (session.profileId ?? session.memberId)).map((item) => [item.groupId, item.groupId === session.groupId ? session : item])).values()]

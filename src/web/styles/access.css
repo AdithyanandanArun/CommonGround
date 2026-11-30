@@ -1,0 +1,21 @@
+/* Public sign-in and judge guidance. Shares tokens with app.css. */
+.access-layout { grid-template-columns: minmax(0, 560px); justify-content: center; }
+.access-tabs { display: flex; gap: 6px; margin: 0 0 18px; padding: 4px; border-radius: 14px; background: var(--navy-50); }
+.access-tabs button {
+  flex: 1 1 0; min-height: var(--tap); display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--navy-800); font: inherit; font-weight: 650; cursor: pointer;
+}
+.access-tabs button.active { background: var(--surface); box-shadow: var(--shadow-sm); }
+.access-tabs button:focus-visible, .access-layout .text-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.entry-form input.access-code { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+.entry-form input[aria-invalid="true"] { border-color: var(--red); }
+.sign-out { display: grid; gap: 8px; margin-top: 10px; }
+.sign-out .panel-note { margin: 0; }
+.home-actions + .sign-out { margin-top: 16px; }
+.judge-guide { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--navy-200); border-radius: 12px; background: var(--navy-50); color: var(--navy-900); font-size: .92rem; }
+.judge-guide summary { min-height: 32px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.judge-guide summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.judge-guide ul { margin: 8px 0 0; padding-inline-start: 20px; display: grid; gap: 6px; }
+.judge-guide p { margin: 8px 0 0; color: var(--muted); }
+.access-retry { display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 360px; }
+.access-retry p { margin: 0; color: var(--ink); }

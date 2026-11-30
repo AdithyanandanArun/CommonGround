@@ -3,6 +3,8 @@ import { Save } from 'lucide-react'
 import { type IntegrationId, type IntegrationView, type Language, type SettingKey } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
+import { usePublicMode } from '../lib/publicMode'
+import { JudgeGuide } from '../components/JudgeGuide'
 import './panels.css'
 
 type ProfileDraft = { name: string; language: Language; phone: string; callOptIn: boolean }
@@ -84,6 +86,7 @@ function ConnectionFields({ integration }: { integration: IntegrationView }) {
 
 export function SettingsPanel() {
   const { state, t, api, run, busy } = useGroup()
+  const publicMode = usePublicMode().enabled
   const me = state.me
   const id = useId()
   const field = (name: string) => `${id}-${name}`
@@ -193,7 +196,7 @@ export function SettingsPanel() {
 
       <h3>{t('integrations')}</h3>
       <ul className="panel-list">
-        {state.integrations.map((integration) => {
+        {state.integrations.filter((integration) => !publicMode || integration.id !== 'vobiz').map((integration) => {
           // The Wispr Flow app dictates into the message box without any key.
           const flowApp = integration.id === 'wispr' && !integration.ready
           return (
@@ -206,7 +209,7 @@ export function SettingsPanel() {
           )
         })}
       </ul>
-      <p className="panel-note">{t('managedServices')}</p>
+      {publicMode ? <JudgeGuide admin={me.isAdmin} /> : <p className="panel-note">{t('managedServices')}</p>}
     </section>
   )
 }

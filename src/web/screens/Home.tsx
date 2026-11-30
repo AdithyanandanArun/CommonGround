@@ -4,6 +4,8 @@ import type { Session } from '../../shared/api'
 import { createApi, publicApi } from '../lib/api'
 import { translator } from '../i18n'
 import { storeSession, saveSessions } from '../lib/sessions'
+import { JudgeGuide } from '../components/JudgeGuide'
+import { SignOutButton } from '../components/SignOutButton'
 
 type Props = { identity?: Session; sessions: Session[]; onSessionsChange: (sessions: Session[], token?: string | null) => void; onBack?: () => void; initialMode?: 'create' | 'join' }
 type FormMode = 'create' | 'join' | null
@@ -105,6 +107,7 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
             <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
           </form>}
         </div>
+        {!mode && <><JudgeGuide /><SignOutButton note /></>}
         {error && <p className="alert-banner" role="alert">{error}</p>}
       </section>
       <svg className="home-preview" viewBox="0 0 480 360" aria-hidden="true" focusable="false">
