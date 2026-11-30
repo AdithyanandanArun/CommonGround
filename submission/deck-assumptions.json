@@ -1,0 +1,77 @@
+{
+  "checked_on": "2026-11-30",
+  "audience": {
+    "source": "https://sansad.in/getFile/annex/270/AU2397_LIvUt8.pdf?source=pqars",
+    "source_page": 1,
+    "kerala_nss_units": 2313,
+    "assumed_participation": [
+      0.05,
+      0.1
+    ],
+    "assumed_teams_per_unit": 1,
+    "assumed_adult_team_size": [
+      5,
+      10
+    ],
+    "unmeasured": [
+      "age eligibility",
+      "language need",
+      "adoption",
+      "unique users"
+    ],
+    "interpretation": "Illustrative reach scenario; excludes other segments to avoid double counting."
+  },
+  "cost": {
+    "source": "https://docs.sarvam.ai/api/getting-started/pricing",
+    "currency": "INR",
+    "period": "per group-month",
+    "assumed_group_size": 5,
+    "components": [
+      {
+        "service": "STT",
+        "billable_quantity": 30,
+        "unit": "minute",
+        "unit_rate": 0.49
+      },
+      {
+        "service": "translation",
+        "billable_quantity": 20000,
+        "unit": "character",
+        "unit_rate": 0.002
+      },
+      {
+        "service": "transliteration",
+        "billable_quantity": 5000,
+        "unit": "character",
+        "unit_rate": 0.002
+      },
+      {
+        "service": "Bulbul v3",
+        "billable_quantity": 20000,
+        "unit": "character",
+        "unit_rate": 0.003
+      },
+      {
+        "service": "105B input",
+        "billable_quantity": 100000,
+        "unit": "token",
+        "unit_rate": 1e-05
+      },
+      {
+        "service": "105B output",
+        "billable_quantity": 10000,
+        "unit": "token",
+        "unit_rate": 2.5e-05
+      }
+    ],
+    "excludes": [
+      "GST",
+      "hosting",
+      "storage",
+      "phone rental",
+      "calls"
+    ],
+    "note": "Character totals aggregate all recipient languages and generated playback; LLM pricing is introductory through end-2026.",
+    "calculated_total": 125.95
+  }
+}
