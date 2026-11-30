@@ -89,7 +89,7 @@ Updated 29 November 2026.
 | Settings | General profile/language preferences; group-specific call consent and creator-only deletion |
 | Storage | SQLite and original recordings on a Docker volume |
 | Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 168 passing |
+| Tests | 178 passing |
 
 The demo steps above were also run in a desktop browser. A 360px-wide layout was
 checked for sideways scrolling.

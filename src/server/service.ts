@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { SarvamError, detectTextLanguage, translateWithSarvam, synthesizeWithSarvam, transcribeWithSarvam } from '../adapters/sarvam'
-import { interpret } from '../adapters/interpreter'
+import { SarvamError, detectTextLanguage, hasNativeScript, transliterateWithSarvam, translateWithSarvam, synthesizeWithSarvam, transcribeWithSarvam } from '../adapters/sarvam'
+import { interpret, interpretWithRules } from '../adapters/interpreter'
 import { translate } from '../adapters/translate'
 import { transcribeWithWispr } from '../adapters/wispr'
 import { ivrDigit, ivrPrompt, type IvrResult } from '../calls/ivr'
@@ -37,6 +37,7 @@ import {
   type Session,
   type SettingKey,
   type Suggestion,
+  type Translations,
 } from '../shared/api'
 import { transaction } from './db'
 import { summarizeConversation } from './summary'
@@ -78,6 +79,7 @@ export function createService(options: ServiceOptions) {
   const sarvamKey = options.sarvamApiKey?.trim()
 
   const intelligence = sarvamKey ? { apiKey: sarvamKey, fetchImpl: options.sarvamFetch } : undefined
+  const normalizations = new Map<string, Promise<string>>()
   const translationsPending = new Map<string, Promise<void>>()
   const summaries = new Map<string, Promise<Awaited<ReturnType<typeof summarizeConversation>>>>()
   const audioPath = (messageId: string) => join(audioDir, `${messageId}.wav`)
@@ -142,13 +144,27 @@ export function createService(options: ServiceOptions) {
     const pending = translationsPending.get(key)
     if (pending) { await pending; changed(groupId); return }
     const translateText = async () => {
-      const known = store.translations(text)
+      let known = store.translations(text)
+      let native = text
+      let sourceTranslation: Translations = {}
+      if (intelligence && !hasNativeScript(text, from)) {
+        try {
+          if (!normalizations.has(key)) {
+            if (normalizations.size >= 100) normalizations.delete(normalizations.keys().next().value!)
+            normalizations.set(key, transliterateWithSarvam({ ...intelligence, text, language: from }).catch((error) => { normalizations.delete(key); throw error }))
+          }
+          native = await normalizations.get(key)!
+          if (!hasNativeScript(native, from)) return
+          if (known[from] !== native) known = {} // Legacy Latin-input translations may be unreliable.
+          sourceTranslation = { [from]: native }
+        } catch { return } // Never translate romanised Indic text as though it were native script.
+      }
       const targets = LANGUAGES.filter((language) => language !== from && !known[language])
-      if (!targets.length) return
-      const result = await translate(text, from, targets, settingsOf(groupId).anthropic_api_key)
+      if (!targets.length && !Object.keys(sourceTranslation).length) return
+      const result = { ...sourceTranslation, ...await translate(native, from, targets, settingsOf(groupId).anthropic_api_key) }
       if (intelligence) {
         await Promise.all(targets.filter((language) => !result[language]).map(async (to) => {
-          try { result[to] = await translateWithSarvam({ ...intelligence, text, from, to }) } catch { /* Missing translations stay explicit; never fake a translated voice. */ }
+          try { result[to] = await translateWithSarvam({ ...intelligence, text: native, from, to }) } catch { /* Missing translations stay explicit; never fake a translated voice. */ }
         }))
       }
       if (Object.keys(result).length) { store.saveTranslations(text, result); changed(groupId) }
@@ -268,6 +284,7 @@ export function createService(options: ServiceOptions) {
     decisionId: string,
     choice: 'agree' | 'object',
     version: number | undefined,
+    at = stamp(),
   ): void {
     const stored = loadDecisions(member.groupId)
     const decisions = stored.map((entry) => entry.decision)
@@ -281,21 +298,24 @@ export function createService(options: ServiceOptions) {
     if (!current.eligibleMemberIds.includes(member.id)) {
       throw forbidden('You joined after this decision was proposed')
     }
-    const at = stamp()
-    const after =
+    let after =
       choice === 'agree'
         ? decisions.map((entry) => (entry.id === decisionId ? agree(entry, member.id, at) : entry))
         : object(decisions, decisionId, member.id, at)
+    const updated = after.find((entry) => entry.id === decisionId)
+    if (choice === 'object' && updated && currentVersion(updated).number > current.number) {
+      // Keep the explicit objection visible on the reopened arrangement too.
+      after = object(after, decisionId, member.id, at)
+    }
     const language = stored.find((entry) => entry.decision.id === decisionId)?.languages.at(-1)
     persist(stored, after, language ?? member.language, decisionId)
     store.event(member.groupId, member.id, choice, { decisionId, version: current.number }, at)
   }
 
-  function applyConfirmation(member: MemberRow, message: MessageRow, body: ConfirmBody): void {
+  function applyConfirmation(member: MemberRow, message: MessageRow, body: ConfirmBody, at = stamp(), historicalMemberIds?: string[]): void {
     const groupId = member.groupId
-    const at = stamp()
     const members = store.members(groupId)
-    const memberIds = members.map((entry) => entry.id)
+    const memberIds = historicalMemberIds ?? members.map((entry) => entry.id)
     const stored = loadDecisions(groupId)
     const decisions = stored.map((entry) => entry.decision)
     const known = new Set(decisions.map((entry) => entry.id))
@@ -312,7 +332,7 @@ export function createService(options: ServiceOptions) {
 
     if (body.kind === 'agree' || body.kind === 'object') {
       if (!decisionId) throw badRequest('Choose a decision')
-      castVote(member, decisionId, body.kind, undefined)
+      castVote(member, decisionId, body.kind, undefined, at)
     } else if (body.kind === 'change') {
       if (!decisionId) throw badRequest('Choose a decision')
       const target = findDecision(decisions, decisionId)
@@ -359,12 +379,13 @@ export function createService(options: ServiceOptions) {
     }
 
     store.postMessage(message.id, body.kind, body.text, decisionId)
+    store.markAnalyzed(message.id)
     store.event(groupId, member.id, body.kind, { messageId: message.id, decisionId }, at)
   }
 
   function viewMessage(row: MessageRow): MessageView {
     const { groupId: _groupId, ...view } = row
-    return { ...view, translations: store.translations(row.text) }
+    return { ...view, translations: store.translations(row.text), responses: store.messageResponses(row.id) }
   }
 
   function decisionViews(groupId: string): DecisionView[] {
@@ -387,6 +408,7 @@ export function createService(options: ServiceOptions) {
     const group = store.group(member.groupId)
     if (!group) throw notFound('Group not found')
     const { groupId: _groupId, ...me } = member
+    const messages = store.messages(group.id, member.id)
     return {
       group,
       me: { ...me, online: true },
@@ -396,7 +418,8 @@ export function createService(options: ServiceOptions) {
         unreadCount: store.unreadCount(entry.id, group.id),
         online: isOnline(entry.id),
       })),
-      messages: store.messages(group.id, member.id).map(viewMessage),
+      messages: messages.map(viewMessage),
+      needsReconciliation: messages.some((message) => message.status === 'posted' && store.needsAnalysis(message.id)),
       decisions: decisionViews(group.id),
       calls: store
         .calls(group.id)
@@ -717,6 +740,54 @@ export function createService(options: ServiceOptions) {
       const pending = generate()
       speechPending.set(key, pending)
       return pending
+    },
+
+    reconcileConversation(member: MemberRow) {
+      const posted = store.messages(member.groupId, member.id).filter((entry) => entry.status === 'posted')
+      const members = store.members(member.groupId)
+      let repaired = 0
+      for (let index = 0; index < posted.length; index += 1) {
+        const message = posted[index]!
+        if (!store.needsAnalysis(message.id)) continue
+        if (message.decisionId) { store.markAnalyzed(message.id); continue }
+        const speaker = members.find((entry) => entry.id === message.memberId)
+        if (!speaker) continue
+        const language = detectTextLanguage(message.text, message.language)
+        const priorIds = new Set(posted.slice(0, index).map((entry) => entry.id))
+        const historicalMembers = store.membersAt(member.groupId, message.createdAt)
+        const views = decisionViews(member.groupId).filter((view) => currentVersion(view).createdAt <= message.createdAt && (view.messageIds.some((id) => priorIds.has(id)) || currentVersion(view).createdAt < posted[0]!.createdAt))
+        let suggestion = withReplacement(interpretWithRules({ text: message.text, language, speakerId: speaker.id, members: historicalMembers, recentMessages: posted.slice(Math.max(0, index - 20), index), decisions: views.map((view) => ({ id: view.id, text: currentVersion(view).text, translations: view.translations, status: view.status, affectedMemberIds: currentVersion(view).affectedMemberIds })) }), views)
+        if (['agree', 'object', 'change'].includes(suggestion.kind) && !suggestion.targetDecisionId) suggestion = { ...suggestion, kind: suggestion.kind === 'change' ? 'constraint' : 'chat', affectedMemberIds: [], dependsOn: [] }
+        const target = views.find((entry) => entry.id === suggestion.targetDecisionId)
+        if (target && ['agree', 'object'].includes(suggestion.kind) && !currentVersion(target).eligibleMemberIds.includes(speaker.id)) { store.markAnalyzed(message.id); continue }
+        commit(member.groupId, () => {
+          if (language !== message.language) {
+            db.prepare('update messages set language = ? where id = ?').run(language, message.id)
+          }
+          if (language !== message.language || !hasNativeScript(message.text, language)) db.prepare('delete from translations where text = ?').run(message.text)
+          applyConfirmation(speaker, { ...message, language }, suggestion, message.createdAt, historicalMembers.map((entry) => entry.id))
+        })
+        translateLater(member.groupId, message.text, language)
+        repaired += 1
+      }
+      return { repaired }
+    },
+
+    respondToMessage(member: MemberRow, messageId: string, choice: 'agree' | 'object', expectedDecisionId?: string, version?: number) {
+      const message = store.message(messageId)
+      if (!message || message.groupId !== member.groupId || message.status !== 'posted') throw notFound('Message not found')
+      if (!['proposal', 'commitment', 'question', 'constraint', 'change'].includes(message.kind)) throw badRequest('This message does not ask for a plan response')
+      if (message.decisionId) {
+        const decision = ownDecision(member.groupId, message.decisionId)
+        if (expectedDecisionId !== decision.id || version === undefined || currentVersion(decision).number !== version || currentVersion(decision).text !== message.text) throw conflict('This plan has changed. Respond to the latest plan instead.')
+        commit(member.groupId, () => castVote(member, decision.id, choice, version))
+      } else {
+        if (expectedDecisionId || version !== undefined) throw conflict('This message has no linked plan')
+        commit(member.groupId, () => {
+          store.respondToMessage(message.id, member.id, choice, stamp())
+          store.event(member.groupId, member.id, 'message_response', { messageId, choice }, stamp())
+        })
+      }
     },
 
     async sendAutomatically(member: MemberRow, messageId: string, text: string) {

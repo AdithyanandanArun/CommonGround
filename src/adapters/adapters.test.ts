@@ -174,3 +174,16 @@ describe('contextual plan revisions', () => {
     expect(validateSuggestion({ ...raw, targetDecisionId: 'invented' }, input)).toBeNull()
   })
 })
+
+describe('spoken planning questions and romanised Malayalam', () => {
+  it.each(["Shall we meet tomorrow?", "How about meeting at six?", "Can we meet tomorrow?"])('recognises a question-shaped proposal: %s', (text) => {
+    expect(interpretWithRules({ ...baseInput, text }).kind).toBe('proposal')
+  })
+  it('recognises the reported Malayalam commitment and agreement without English-only assumptions', () => {
+    expect(interpretWithRules({ ...baseInput, language: 'ml', text: 'Ennal kuzhappamilla, njanum irha koode pokkolam.' }).kind).toBe('commitment')
+    expect(interpretWithRules({ ...baseInput, language: 'ml', text: 'Ennal shari sammathichu.', decisions: [baseInput.decisions[1]!] })).toMatchObject({ kind: 'agree', targetDecisionId: 'pickup' })
+    expect(interpretWithRules({ ...baseInput, language: 'ml', text: 'Enikku naale varaan pattilla.', decisions: [] }).kind).toBe('constraint')
+    expect(interpretWithRules({ ...baseInput, language: 'ml', text: 'Athentha Rahul, naale varaan pattaathathu?' }).kind).toBe('question')
+    expect(interpretWithRules({ ...baseInput, language: 'ml', text: 'njan sammathichu ennu paranjilla' }).kind).not.toBe('agree')
+  })
+})

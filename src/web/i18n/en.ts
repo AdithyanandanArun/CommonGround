@@ -32,7 +32,7 @@ export const en = {
   noMessages: 'No messages yet',
   noNotifications: 'Nothing new',
   agree: 'I agree',
-  object: 'I object',
+  object: 'Disagree',
   acknowledge: 'I have heard this',
   acknowledged: 'Heard',
   withdraw: 'Withdraw',

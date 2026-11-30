@@ -33,6 +33,7 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
   const [compactScreen, setCompactScreen] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  const reconciliationAttempt = useRef(false)
   const translationAttempt = useRef('')
   const [inbox, setInbox] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
@@ -165,6 +166,14 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     window.addEventListener('focus', update)
     return () => { current = false; clearInterval(timer); window.removeEventListener('focus', update) }
   }, [group.api, group.state?.messages.length])
+  useEffect(() => {
+    if (!group.state?.needsReconciliation || reconciliationAttempt.current) return
+    reconciliationAttempt.current = true
+    void group.api.reconcileConversation().then(() => group.refresh()).catch((reason: unknown) => {
+      reconciliationAttempt.current = false
+      group.setError(reason instanceof Error ? reason.message : 'Could not update the conversation plan')
+    })
+  }, [group.state?.needsReconciliation, group.api, group.refresh])
   const untranslatedIds = group.state?.messages.filter((message) => message.status === 'posted' && message.language !== group.state?.me.language && !message.translations[group.state!.me.language]).slice(-20).map((message) => message.id).join(',') ?? ''
   useEffect(() => {
     const signature = `${group.state?.me.language}:${untranslatedIds}`

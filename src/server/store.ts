@@ -206,6 +206,7 @@ export function createStore(db: DatabaseSync) {
         toMember,
       ),
 
+    membersAt: (groupId: string, at: string) => all('select * from members where group_id = ? and created_at <= ? order by created_at, rowid', groupId, at).map(toMember),
     memberships: (profileId: string) =>
       all('select * from members where profile_id = ? order by created_at, rowid', profileId).map(toMember),
 
@@ -253,6 +254,10 @@ export function createStore(db: DatabaseSync) {
         id,
       ),
 
+    messageResponses: (messageId: string) => all('select member_id, choice from message_responses where message_id = ? order by created_at, member_id', messageId).map((row) => ({ memberId: row.member_id as string, choice: row.choice as 'agree' | 'object' })),
+    respondToMessage: (messageId: string, memberId: string, choice: 'agree' | 'object', at: string) => run('insert into message_responses values (?, ?, ?, ?) on conflict(message_id, member_id) do update set choice = excluded.choice, created_at = excluded.created_at', messageId, memberId, choice, at),
+    markAnalyzed: (messageId: string) => run("insert into message_analysis values (?, 'conversation-v2') on conflict(message_id) do update set revision = excluded.revision", messageId),
+    needsAnalysis: (messageId: string) => !get("select message_id from message_analysis where message_id = ? and revision = 'conversation-v2'", messageId),
     deleteMessage: (id: string) => run('delete from messages where id = ?', id),
 
     message(id: string): MessageRow | undefined {

@@ -81,6 +81,9 @@ export function detectTextLanguage(text: string, fallback: Language): Language {
   if (/[\u0d00-\u0d7f]/u.test(text)) return 'ml'
   if (/[\u0b80-\u0bff]/u.test(text)) return 'ta'
   if (/[\u0900-\u097f]/u.test(text)) return 'hi'
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? []
+  const romanMalayalam = /^(njan|njanum|enikku|enikk|enikkum|namukku|naale|nale|varaan|varan|pattilla|pattila|kuzhappamilla|koode|pokkolam|pokam|pokaam|athentha|sammathichu|sammathikkunnu|shari|sheri|ennal)$/
+  if (words.filter((word) => romanMalayalam.test(word)).length >= 2 || words.some((word) => /^(sammathichu|sammathikkunnu)$/.test(word))) return 'ml'
   if (/[a-zA-Z]/.test(text)) return 'en'
   return fallback
 }
@@ -99,4 +102,16 @@ export async function sarvamJson(config: SarvamConfig, system: string, data: unk
   const content = choice?.message?.content
   if (typeof content !== 'string') throw new SarvamError('invalid')
   try { return JSON.parse(content) } catch { throw new SarvamError('invalid') }
+}
+
+export function hasNativeScript(text: string, language: Language): boolean {
+  return language === 'en' || ({ ml: /[\u0d00-\u0d7f]/u, hi: /[\u0900-\u097f]/u, ta: /[\u0b80-\u0bff]/u })[language].test(text)
+}
+
+export async function transliterateWithSarvam(input: SarvamConfig & { text: string; language: Language }): Promise<string> {
+  if (hasNativeScript(input.text, input.language)) return input.text
+  if (input.text.length > 1000) throw new SarvamError('invalid')
+  const body = await call('transliterate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: input.text, source_language_code: sarvamLocales[input.language], target_language_code: sarvamLocales[input.language] }) }, input)
+  if (typeof body.transliterated_text !== 'string' || !hasNativeScript(body.transliterated_text, input.language) || body.transliterated_text.length > 4000) throw new SarvamError('invalid')
+  return body.transliterated_text.trim()
 }

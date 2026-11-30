@@ -1,3 +1,4 @@
+import { MessageResponses } from '../components/MessageResponses'
 import { DecisionList } from '../components/DecisionList'
 import { useGroup } from '../lib/context'
 import { buildPlan } from '../lib/plan'
@@ -5,6 +6,8 @@ import { buildPlan } from '../lib/plan'
 export function DecisionsPanel() {
   const { state, t } = useGroup()
   const plan = buildPlan(state)
+  const discussions = state.messages.filter((message) => message.status === 'posted' && !message.decisionId && (message.responses?.length ?? 0) > 0)
+  const constraints = state.messages.filter((message) => message.status === 'posted' && message.kind === 'constraint' && !message.decisionId)
   return <section className="panel-root center-decisions">
     <h2>{t('commonDecisions')}</h2>
     <section className="panel-section current-plan-details" aria-label={t('readPlan')}>
@@ -15,6 +18,8 @@ export function DecisionsPanel() {
         <ul>{section.items.map((item) => <li key={item.id}>{item.text}</li>)}</ul>
       </div>) : <p>{t('noDecisions')}</p>}
     </section>
-    <DecisionList />
+    {state.decisions.length > 0 && <DecisionList />}
+    {constraints.length > 0 && <section className="panel-section"><h3>Availability and constraints</h3>{constraints.map((message) => <p key={message.id}><strong>{state.members.find((member) => member.id === message.memberId)?.name}:</strong> {message.translations[state.me.language] ?? message.text}</p>)}</section>}
+    {discussions.length > 0 && <section className="panel-section question-responses"><h3>Responses to questions and updates</h3><p className="panel-note">These are explicit replies from members, separate from agreement on a plan.</p>{discussions.map((message) => <article className="panel-item" key={message.id}><p><strong>{state.members.find((member) => member.id === message.memberId)?.name}:</strong> {message.translations[state.me.language] ?? message.text}</p><MessageResponses message={message} /></article>)}</section>}
   </section>
 }

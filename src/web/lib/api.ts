@@ -59,6 +59,8 @@ export function createApi(token: string) {
     request<T>(method, path, body, token)
 
   return {
+    reconcileConversation: () => call<{ repaired: number }>('POST', '/conversation/reconcile', {}),
+    respondToMessage: (id: string, choice: 'agree' | 'object', decisionId?: string, version?: number) => call('POST', `/messages/${id}/respond`, { choice, decisionId, version }),
     inbox: () => call<{ groups: InboxEntry[] }>('GET', '/inbox'),
     markRead: (messageId: string) => call('POST', '/read', { messageId }),
     summary: (previous?: PlanVisit, signal?: AbortSignal) => request<ConversationSummary>('POST', '/summary', { previous }, token, signal),

@@ -72,7 +72,7 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 
 ## Verification
 
-- 168 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
+- 178 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
 - Type checking and production builds pass.
 - Sarvam English TTS and transcription were verified live using a short synthetic clip. Real microphone quality and accents require human testing.
 - Browser checks cover mic-to-confirmation and generated playback using mocked speech responses; selective reopening, replacement narration, inactive-tab snapshots, silence on unchanged return and explicit full-plan playback also pass.
@@ -115,6 +115,15 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 
 - Current-plan details now live in the central Decisions panel (`panels/DecisionsPanel.tsx`). They always show the full current state, independently of the missed-update recap.
 - Playback speed and browser fallback voice preferences now live under General settings (`components/PlaybackSettings.tsx`). Changes apply immediately and persist in this browser across groups. The conversation recap retains summary/play/stop controls.
+
+## Conversation agreement fix
+
+- Detect romanised Malayalam in the reported availability, commitment and agreement phrases instead of labelling every Latin-script message English. Question-shaped proposals (for example “Shall we meet tomorrow?”) are classified as proposals before informational questions.
+- A one-time, idempotent reconciliation runs on opening a conversation with older unanalyzed messages. It repairs clear rule-supported commitments/proposals and their explicit subsequent agreement, using the original speaker and text; it does not create a plan from an informational why-question. Existing linked plans are preserved. Repair uses historical membership and message order; an earlier “I agree” cannot vote on a plan proposed later. `message_analysis` tracks completed analysis.
+- Agree/Disagree controls under questions, proposals, commitments and relevant updates use the signed-in member. Linked plans use the existing versioned decision engine and reject stale/cross-group votes. Objections remain visible when the arrangement reopens. Unlinked question/update responses use `message_responses`, one response per member, and appear in Decisions separately from confirmed plans. No implicit author agreement is invented for an informational question.
+- Constraints and availability appear in Decisions alongside plans. Repeated empty-decision text was removed.
+- Romanised Indic text is normalized through Sarvam `/transliterate` before translation. The live check exposed a seriously incorrect direct translation of Latin-script Malayalam; the normalized path preserved the intended “go with Irha” meaning. Original text and recordings stay unchanged. Native-script renderings and recipient translations are cached; invalid normalization leaves translation unavailable rather than fabricating delivery.
+- Regressions reproduce the exact four-message report, verify a single agreed plan and explicit votes, idempotent repair, persisted question response changes, plan reopening, stale/cross-group protection, and normalization before translation. Browser tests confirm repaired Decisions, inline replies, reload persistence and 360/390px controls.
 
 ## Remaining work and limits
 

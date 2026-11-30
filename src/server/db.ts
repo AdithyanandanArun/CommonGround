@@ -32,6 +32,16 @@ create table if not exists messages (
   text text not null, has_audio integer not null, decision_id text, created_at text not null
 );
 create index if not exists messages_group on messages(group_id, created_at);
+create table if not exists message_responses (
+  message_id text not null references messages(id) on delete cascade,
+  member_id text not null references members(id) on delete cascade,
+  choice text not null, created_at text not null,
+  primary key (message_id, member_id)
+);
+create table if not exists message_analysis (
+  message_id text primary key references messages(id) on delete cascade,
+  revision text not null
+);
 create table if not exists decisions (
   id text primary key, group_id text not null references groups(id) on delete cascade,
   author_id text not null, status text not null, depends_on text not null, created_at text not null

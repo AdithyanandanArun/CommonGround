@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { encodeWav } from '../web/voice/wav'
-import { splitRecording, synthesizeWithSarvam, transcribeWithSarvam, translateWithSarvam, sarvamJson } from './sarvam'
+import { splitRecording, synthesizeWithSarvam, transcribeWithSarvam, translateWithSarvam, sarvamJson, transliterateWithSarvam } from './sarvam'
 const wav = (seconds = 1) => Buffer.from(encodeWav(new Float32Array(seconds * 16000), 16000))
 
 describe('Sarvam transcription', () => {
@@ -85,4 +85,15 @@ describe('Sarvam language delivery and reasoning', () => {
     expect(await sarvamJson({ apiKey: 'key', fetchImpl }, 'Summarize', {}, { type: 'object' })).toEqual({ text: 'Summary' })
     await expect(sarvamJson({ apiKey: 'key', fetchImpl: async () => new Response('{}') }, '', {}, {})).rejects.toThrow('invalid response')
   })
+})
+
+it('normalizes romanised Malayalam into native script before translation and rejects unconverted output', async () => {
+  const fetchImpl: typeof fetch = async (url, init) => {
+    expect(String(url)).toBe('https://api.sarvam.ai/transliterate')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ source_language_code: 'ml-IN', target_language_code: 'ml-IN' })
+    return new Response(JSON.stringify({ transliterated_text: 'എന്നാൽ കുഴപ്പമില്ല, ഞാനും ഇർഹ കൂടെ പോകാം.' }))
+  }
+  const input = { apiKey: 'key', text: 'Ennal kuzhappamilla, njanum irha koode pokkolam.', language: 'ml' as const, fetchImpl }
+  expect(await transliterateWithSarvam(input)).toContain('ഞാനും')
+  await expect(transliterateWithSarvam({ ...input, fetchImpl: async () => new Response('{"transliterated_text":"unchanged latin"}') })).rejects.toThrow('invalid response')
 })

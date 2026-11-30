@@ -223,6 +223,12 @@ export async function createApp(options: AppOptions) {
 
   app.get('/api/state', async (request) => service.state(me(request)))
   app.get('/api/inbox', async (request) => ({ groups: service.inbox(me(request)) }))
+  app.post('/api/conversation/reconcile', strict, async (request) => service.reconcileConversation(me(request)))
+  app.post<IdParams>('/api/messages/:id/respond', async (request) => {
+    const body = validate.asBody(request.body)
+    service.respondToMessage(me(request), request.params.id, validate.choice(body.choice), validate.optionalText(body, 'decisionId', 100), body.version === undefined ? undefined : validate.versionNumber(body.version))
+    return ok
+  })
   app.post('/api/read', async (request) => {
     service.markRead(me(request), validate.text(validate.asBody(request.body), 'messageId', 100))
     return ok

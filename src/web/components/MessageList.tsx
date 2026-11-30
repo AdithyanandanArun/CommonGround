@@ -4,6 +4,7 @@ import { localizedDecision } from '../lib/text'
 import { languageNames } from '../i18n'
 import { AudioButton } from '../voice/AudioButton'
 import { ListenButton } from '../voice/ListenButton'
+import { MessageResponses } from './MessageResponses'
 import { useGroup } from '../lib/context'
 
 const kindKeys = {
@@ -49,6 +50,7 @@ export function MessageList() {
             <div className="message-actions">{(!untranslated || original) && <ListenButton text={shown} language={!original && translation ? state.me.language : message.language} />}{untranslated && !original && <button className="text-button" disabled={busy} onClick={() => void run(() => api.refreshTranslations())}>Translate to {languageNames[state.me.language]}</button>}{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
             <p className="message-text" lang={!original && translation ? state.me.language : message.language}>{shown}</p>
             <div className="translation-row"><span><Languages size={13} />{languageNames[message.language]}{untranslated && ` · ${t('untranslated')}`}</span>{translation && <button onClick={() => setOriginalIds((ids) => original ? ids.filter((id) => id !== message.id) : [...ids, message.id])}>{t(original ? 'showTranslation' : 'viewOriginal')}</button>}</div>
+            <MessageResponses message={message} />
           </article><time className="message-time" dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}{mine && <span className="double-check"> ✓</span>}</time></div>
         </div>
       })}

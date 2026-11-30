@@ -695,3 +695,11 @@ body, button, input, select, textarea { font-family: var(--font); }
 .interpretation-options summary { cursor: pointer; color: #89bde3; }
 .interpretation-options .voice-field { margin-top: 12px; }
 @media (max-width: 480px) { .member-readiness-row { align-items: flex-start; flex-direction: column; } }
+
+.message-responses { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.message-response-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.message-response-actions .button { min-height: 38px; padding: 7px 11px; font-size: 13px; gap: 6px; }
+.message-response-actions .button.selected { border-color: #56afff; background: #123b57; color: #b9e2ff; }
+.message-response-actions span { min-width: 16px; }
+.message-responses .panel-note { font-size: 12px; margin-top: 8px; }
+.question-responses .panel-item { margin-top: 12px; }

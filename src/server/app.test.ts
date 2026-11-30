@@ -703,3 +703,103 @@ it('automatically revises the referenced plan and resets agreement for the new v
   expect(decisions[0]?.status).toBe('reopened')
   expect(decisions[0]?.versions.at(-1)?.votes.some((vote) => vote.memberId === guest.memberId)).toBe(false)
 })
+
+describe('message responses and missed plan repair', () => {
+  async function groupOfThree() {
+    const owner = (await send('POST', '/groups', { groupName: 'Dune regression', name: 'rvhul', language: 'en' })).data as Session
+    const inviteCode = (await stateOf(owner)).group.inviteCode
+    const irha = (await send('POST', '/join', { inviteCode, name: 'irha', language: 'en' })).data as Session
+    const sara = (await send('POST', '/join', { inviteCode, name: 'sara', language: 'en' })).data as Session
+    return { owner, irha, sara }
+  }
+  it('repairs the reported conversation and records its explicit spoken agreement exactly once', async () => {
+    const { owner, irha, sara } = await groupOfThree()
+    for (const [person, text, kind] of [
+      [owner, 'Enikku naale varaan pattilla.', 'chat'],
+      [irha, 'Athentha Rahul, naale varaan pattaathathu?', 'question'],
+      [sara, 'Ennal kuzhappamilla, njanum irha koode pokkolam.', 'chat'],
+      [owner, 'Ennal shari sammathichu.', 'chat'],
+    ] as const) await say(person, text, { kind, affectedMemberIds: [], dependsOn: [] })
+    db.prepare('delete from message_analysis where message_id in (select id from messages where group_id = ?)').run(owner.groupId)
+    db.prepare("update messages set language = 'en' where group_id = ?").run(owner.groupId)
+    expect((await stateOf(owner)).decisions).toHaveLength(0)
+    expect((await stateOf(owner)).needsReconciliation).toBe(true)
+    expect((await send('POST', '/conversation/reconcile', {}, owner.token)).status).toBe(200)
+    const repaired = await stateOf(owner)
+    expect(repaired.decisions).toHaveLength(1)
+    expect(repaired.decisions[0]?.status).toBe('agreed')
+    expect(repaired.decisions[0]?.versions[0]?.text).toContain('njanum irha koode pokkolam')
+    expect(repaired.decisions[0]?.versions[0]?.votes.map((vote) => vote.memberId).sort()).toEqual([owner.memberId, sara.memberId].sort())
+    expect(repaired.messages.every((message) => message.language === 'ml')).toBe(true)
+    expect(repaired.messages.find((message) => message.memberId === irha.memberId)?.kind).toBe('question')
+    expect(repaired.needsReconciliation).toBe(false)
+    expect((await send('POST', '/conversation/reconcile', {}, owner.token)).data.repaired).toBe(0)
+    expect((await stateOf(owner)).decisions).toHaveLength(1)
+  })
+  it('records question replies without inventing a plan or an agreement by its author', async () => {
+    const { owner, irha } = await groupOfThree()
+    await say(owner, 'Can you explain why the timing changed?', { kind: 'question', affectedMemberIds: [], dependsOn: [] })
+    const message = (await stateOf(owner)).messages[0]!
+    expect((await send('POST', `/messages/${message.id}/respond`, { choice: 'agree' }, irha.token)).status).toBe(200)
+    expect((await stateOf(owner)).messages[0]?.responses).toEqual([{ memberId: irha.memberId, choice: 'agree' }])
+    await send('POST', `/messages/${message.id}/respond`, { choice: 'object' }, irha.token)
+    const state = await stateOf(owner)
+    expect(state.messages[0]?.responses).toEqual([{ memberId: irha.memberId, choice: 'object' }])
+    expect(state.decisions).toHaveLength(0)
+    expect((await send('POST', `/messages/${message.id}/respond`, { choice: 'execute' }, irha.token)).status).toBe(400)
+  })
+  it('uses message buttons to vote on the actual plan, preserving objections and rejecting stale or cross-group responses', async () => {
+    const { owner, irha } = await groupOfThree()
+    await say(owner, 'Shall we meet at six?', { kind: 'proposal', affectedMemberIds: [irha.memberId], dependsOn: [] })
+    const state = await stateOf(owner)
+    const message = state.messages[0]!
+    const decision = state.decisions[0]!
+    const body = { choice: 'agree', decisionId: decision.id, version: 1 }
+    expect((await send('POST', `/messages/${message.id}/respond`, body, irha.token)).status).toBe(200)
+    expect((await stateOf(owner)).decisions[0]?.status).toBe('agreed')
+    await send('POST', `/messages/${message.id}/respond`, { ...body, choice: 'object' }, irha.token)
+    const reopened = (await stateOf(owner)).decisions[0]!
+    expect(reopened.status).toBe('reopened')
+    expect(reopened.versions.at(-1)?.votes).toContainEqual(expect.objectContaining({ memberId: irha.memberId, choice: 'object' }))
+    expect((await send('POST', `/messages/${message.id}/respond`, body, irha.token)).status).toBe(409)
+    const outsider = (await send('POST', '/groups', { groupName: 'Other', name: 'Other', language: 'en' })).data as Session
+    expect((await send('POST', `/messages/${message.id}/respond`, body, outsider.token)).status).toBe(404)
+  })
+})
+
+it('normalizes romanised planning text before translating for listeners', async () => {
+  await context.app.close(); db.close()
+  const native = 'എന്നാൽ കുഴപ്പമില്ല, ഞാനും ഇർഹ കൂടെ പോകാം.'
+  const sarvamFetch: typeof fetch = async (url, init) => {
+    const body = JSON.parse(String(init?.body))
+    if (String(url).endsWith('/transliterate')) return new Response(JSON.stringify({ transliterated_text: native }))
+    if (String(url).endsWith('/translate')) {
+      expect(body.input).toBe(native)
+      return new Response(JSON.stringify({ translated_text: 'I will go with Irha too.' }))
+    }
+    const input = JSON.parse(body.messages[1].content)
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ kind: 'chat', text: input.text, affectedMemberIds: [], dependsOn: [], targetDecisionId: null }) } }] }))
+  }
+  await build({ sarvamApiKey: 'key', sarvamFetch })
+  const owner = (await send('POST', '/groups', { groupName: 'Romanized', name: 'Sara', language: 'en' })).data as Session
+  const text = 'Ennal kuzhappamilla, njanum irha koode pokkolam.'
+  const draft = (await send('POST', '/messages', { text, language: 'en' }, owner.token)).data as DraftResult
+  await send('POST', `/messages/${draft.message.id}/send`, { text }, owner.token)
+  await send('POST', '/translations/refresh', {}, owner.token)
+  const state = await stateOf(owner)
+  expect(state.messages[0]).toMatchObject({ language: 'ml', kind: 'commitment', text, translations: { ml: native, en: 'I will go with Irha too.' } })
+  expect(state.decisions).toHaveLength(1)
+})
+
+it('does not attach an older unlinked agreement to a plan proposed later', async () => {
+  const owner = (await send('POST', '/groups', { groupName: 'Causality', name: 'Owner', language: 'en' })).data as Session
+  const guest = (await send('POST', '/join', { inviteCode: (await stateOf(owner)).group.inviteCode, name: 'Guest', language: 'en' })).data as Session
+  await say(guest, 'I agree', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+  const old = (await stateOf(guest)).messages[0]!
+  await say(owner, "Let's meet tomorrow", { kind: 'proposal', affectedMemberIds: [], dependsOn: [] })
+  db.prepare('delete from message_analysis where message_id = ?').run(old.id)
+  await send('POST', '/conversation/reconcile', {}, owner.token)
+  const plan = (await stateOf(owner)).decisions[0]!
+  expect(plan.status).toBe('open')
+  expect(plan.versions[0]?.votes.some((vote) => vote.memberId === guest.memberId)).toBe(false)
+})

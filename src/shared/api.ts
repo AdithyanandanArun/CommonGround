@@ -38,6 +38,7 @@ export type MessageView = {
   text: string
   translations: Translations
   hasAudio: boolean
+  responses?: { memberId: string; choice: 'agree' | 'object' }[]
   decisionId?: string
   createdAt: string
 }
@@ -111,6 +112,7 @@ export const SETTING_KEYS: SettingKey[] = [
 ]
 
 export type GroupState = {
+  needsReconciliation?: boolean
   group: { id: string; name: string; inviteCode: string; isDemo: boolean; creatorMemberId?: string }
   me: MemberView
   members: PublicMember[]
