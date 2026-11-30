@@ -1,15 +1,19 @@
-Common Ground — Every decision needs everyone’s voice | Product launch demo
-Track: Everyday Access for All
+Common Ground — The current plan. Every voice included.
+Scaler × Wispr Flow hackathon | Everyday Access for All
 
-A working voice-first group coordination prototype: review a spoken proposal, record explicit agreement, revise the current plan, and catch up on important changes.
-
-The video uses fictional demo accounts and synthetic demo speech through the app's recorder/transcription path. The call sequence is a labelled concept: current calls are simulated acknowledgement/objection; real outbound calls and free-form spoken proposals remain under development. Hosting is being handled separately by a teammate.
-
-Current app languages: English, Malayalam, Hindi and Tamil.
-Current AI: Sarvam transcription, translation, speech and contextual interpretation. Deterministic code tracks votes and plan versions.
-Engineering validation: 198 automated tests passed at d72409f. This is not a measured user-impact claim.
-
+Try the hosted prototype: https://common-ground-main.onrender.com/
 Code: https://github.com/AdithyanandanArun/CommonGround
+
+A working voice-first group coordination prototype: review a spoken proposal, record explicit agreement, revise the current plan, and catch up on important changes in your language.
+
+English, Malayalam, Hindi and Tamil are supported in the app. Sarvam provides configured speech recognition, translation, generated playback and contextual AI. The app also starts without keys or a .env: signup, typing, rule-based decisions, responses and the prepared demo remain available. Speech recognition explicitly requires a configured API key. Browser speech playback depends on installed voices.
+
+The footage shows the actual local app with fictional demo accounts and synthetic speech passed through the app recorder/transcription path. It uses the final navy-and-warm-white theme, with full app windows and no tight crops.
+
+The call sequence is labelled as a concept. Current calls simulate acknowledgement/objection; real outbound calls and free-form spoken proposals remain in development.
+
+Hosting: Render Free over HTTPS. The public page and health endpoint returned HTTP 200 during our check. Free instances may cold-start after inactivity and local demo data can reset on spin-down, restart or redeploy. https://render.com/docs/free
+Engineering validation: 233 automated tests passed. This is not an adoption, speech-accuracy or user-impact result.
 
 Production: Brag (https://github.com/latent-spaces/brag), HyperFrames and local Kokoro-82M af_heart narration.
 Music: “Happy Beats / Business Moves Vol. 12” by Sascha Ende, ende.app, CC BY 4.0.
@@ -18,11 +22,11 @@ License: https://creativecommons.org/licenses/by/4.0/
 
 Chapters
 00:00 The plan changed.
-00:11 Start with your group.
-00:30 Speak. Review. Send.
-00:47 Agreement becomes visible.
-01:03 Plans can change.
-01:22 Return to what matters now.
-01:39 Your language. Their language.
-01:59 The next step: a two-way call.
-02:31 Every decision needs everyone’s voice.
+00:12 Start with your group.
+00:31 Speak. Review. Send.
+00:48 Agreement becomes visible.
+01:05 Plans can change.
+01:24 Return to what matters now.
+01:42 Your language. Their language.
+02:02 The next step: a two-way call.
+02:30 Every decision needs everyone’s voice.

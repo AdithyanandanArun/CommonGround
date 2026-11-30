@@ -14,8 +14,8 @@ FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 pdfmetrics.registerFont(TTFont('Deck',FONT))
 pdfmetrics.registerFont(TTFont('DeckBold',FONT.replace('.ttf','-Bold.ttf')))
 W,H=960,540
-BG='#FAF7EF'; PANEL='#FFFFFF'; LINE='#D8DED4'; INK='#163E37'; MUTED='#4B625C'
-TEAL='#176E60'; CORAL='#AE482E'; SAGE='#E7F1E8'; SUN='#F3D88E'; SOFT='#FCEDE2'
+BG='#F4F1EA'; PANEL='#FFFDF8'; LINE='#D9DFE2'; INK='#1C3047'; MUTED='#5F6F7D'
+TEAL='#315B7E'; CORAL='#A5443B'; SAGE='#E8EFF5'; SUN='#E7D5AD'; SOFT='#F5EEE2'
 c=canvas.Canvas(str(OUT/'Common_Ground_Pitch_Deck_v2.pdf'),pagesize=(W,H))
 c.setTitle('Common Ground | The current plan. Every voice included.')
 c.setAuthor('Common Ground team')
@@ -70,7 +70,7 @@ page(2,'Problem and solution / working prototype','From a spoken idea to a share
 card(36,176,284,218,'01 / CONVERSATION','“Let’s meet at six.”','The speaker reviews the transcript. AI interprets proposals, questions, agreements and changes from the conversation. Ambiguous replies ask for clarification.')
 card(338,176,284,218,'02 / AGREEMENT','Who accepted this plan?','Named agree/disagree responses attach to the current arrangement. Reading, listening, acknowledgement and agreement remain separate signals.')
 card(640,176,284,218,'03 / CHANGE & RETURN','“Actually, make it seven.”','A new version can reopen affected decisions. Returning members hear relevant missed changes and the current result, rather than the entire conversation.')
-text(42,143,870,'198 automated tests passed at app revision d72409f. [1]',18,TEAL,True)
+text(42,143,870,'233 automated tests passed at app revision 2035199. [1]',18,TEAL,True)
 foot('Engineering validation; not a measured user-impact or speech-accuracy result. Detailed verification boundaries: appendix.')
 done()
 
@@ -108,7 +108,7 @@ text(42,126,870,'Our wedge: everyday multilingual groups, with a planned phone p
 foot('Positioning based on official product documentation, not comparative performance testing or a claim that competitors lack unlisted capabilities.')
 done()
 
-page(7,'What it depends on / technology','Indian-language voice. Explicit state underneath.','The team configures provider access on the server. End users do not need their own API keys.')
+page(7,'What it depends on / technology','Indian-language voice. Explicit state underneath.','Server-configured Sarvam enables voice for everyone. Optional encrypted group-admin key setup is also implemented.')
 rows=[('Saaras v4','Speech → transcript','Indic speech + automatic language detection.'),('Sarvam Translate v1','Recipient-language text','Translation; transliteration for romanised Indic text.'),('Bulbul v3','Text → spoken playback','Selected-language voices and speaking pace.'),('Sarvam 105B','Context → intent / recap','Contextual interpretation, backed by validated state.'),('React + Fastify + SQLite','UI, API, persistent state','TypeScript rules own votes and plan versions.')]
 for i,(name,role,why) in enumerate(rows):
  y=338-i*55;rect(36,y,888,48)
@@ -144,20 +144,31 @@ card(36,178,284,217,'1 / RECRUIT & LEARN','Kerala + student teams','Invite five 
 card(338,178,284,217,'2 / VALIDATE REAL CALLS','Summary → answer → decision','Trial the call loop with consent, recipient checks, missed calls and obsolete plans. Validate telephone audio before expanding access.')
 card(640,178,284,217,'3 / EARN EXPANSION','Measure, then invite more','Track repeat use, response time, missed changes, corrections and cost. Recruit via referrals; add languages after native-speaker evaluation.')
 text(42,147,870,'Evaluation path: public GitHub + docker compose up --build',17,TEAL,True)
-text(42,111,870,'Live link: not included in this deck. Hosting/security work is handled separately.',13,MUTED)
-foot('Status: in-app prototype implemented; calls simulated. The pilot sizes are targets, not traction. No real-phone reliability or launch date is claimed.')
+text(42,111,870,'Hosted preview: common-ground-main.onrender.com  |  Details on the next slide.',13,MUTED)
+foot('Status: in-app prototype implemented; calls simulated. Pilot sizes are targets, not traction. The hosted preview is for hackathon evaluation.')
+done()
+
+page(11,'Hosted preview / evaluation','Try the real prototype in your browser.','Hosted on Render Free with HTTPS. App and health endpoint returned HTTP 200 during our check.')
+card(36,165,284,230,'HOSTING','A live hackathon preview','React client + Fastify API + local SQLite and recording storage. Render Free may cold-start after idle time. Local data can reset on spin-down, restart or redeploy. [8]')
+card(338,165,284,230,'WITHOUT SECRETS','One-command local startup','docker compose up --build opens the app without a .env. Accounts, typing, rules, decisions and the prepared demo work. Speech recognition requires a configured API key.')
+card(640,165,284,230,'ACCESS & CONSENT','Prototype safeguards','Password hashing, expiring sessions and explicit call consent. Server API keys stay off the client; optional group keys are encrypted at rest. Real calls are still in development.')
+text(42,145,870,'https://common-ground-main.onrender.com/',21,TEAL,True)
+c.linkURL('https://common-ground-main.onrender.com/',(36,110,924,151),relative=0,thickness=0)
+text(42,95,870,'Render Free instance fee: ₹0; usage quotas and external API costs still apply. [8]',13,MUTED)
+foot('Preview deployment, not durable production hosting. No uptime or permanent-data guarantee. Judges can also evaluate locally with Docker.')
 done()
 
 sources=[
-('[1] Common Ground / implementation & engineering checks','https://github.com/AdithyanandanArun/CommonGround/tree/d72409fd7868f7b1eaef179fd8ba87c05c8c655c','App baseline d72409f; adapters name models; 198 automated tests. New media commits do not change this app baseline.'),
+('[1] Common Ground / implementation & engineering checks','https://github.com/AdithyanandanArun/CommonGround/tree/2035199','App baseline 2035199; adapters name models; 233 automated tests. Theme and submission updates do not change the decision engine.'),
 ('[2] Ministry of Youth Affairs / Rajya Sabha answer, 12 Mar 2026','https://sansad.in/getFile/annex/270/AU2397_LIvUt8.pdf?source=pqars','Question 2397, PDF page 1: Kerala has 2,313 NSS units and 231,300 volunteers, in 20 universities and 7 directorates.'),
 ('[3] IAMAI / Kantar / Internet in India 2024','https://www.iamai.in/sites/default/files/research/Kantar_%20IAMAI%20report_2024_.pdf','PDF pages 4 and 13: 886m active users; 870m Indic-language users; 57% urban Indic-content preference. National context, not market demand.'),
 ('[4] Carbon Voice / official product pages','https://www.getcarbon.app/homeversion2-1','Async voice, transcription, summaries, AI catch-up, action items and translated playback. Also getcarbon.app/features.'),
 ('[5a] Loomio / proposals and polls','https://www.loomio.com/docs/en/user_manual/polls/intro_to_decisions','Structured responses, proposal templates and outcomes; consensus and consent are established workflows.'),
 ('[5b] Loomio / languages and translation','https://www.loomio.com/docs/en/user_manual/users/translation','Documents interface/content translation and an automatic translation preference.'),
 ('[6] Sarvam / current pricing and rate limits','https://docs.sarvam.ai/api/getting-started/pricing','PAYG: STT ₹0.49/min; translation/transliteration ₹2/1k characters; Bulbul v3 ₹3/1k; 105B ₹10 input / ₹25 output per 1m tokens. GST excluded.'),
-('[7] Wispr Flow / Voice Interface API','https://api-docs.wisprflow.ai/introduction','REST and WebSocket transcription documented. Access and suitability for Common Ground have not been validated.')]
-page(11,'Appendix / sources','Evidence behind the problem and audience.','Sources checked 30 November 2026. Links are clickable; all slide text is selectable.')
+('[7] Wispr Flow / Voice Interface API','https://api-docs.wisprflow.ai/introduction','REST and WebSocket transcription documented. Access and suitability for Common Ground have not been validated.'),
+('[8] Render / Free web services','https://render.com/docs/free','Free instances spin down after 15 minutes idle; startup can take about a minute. Local files, including SQLite data, are ephemeral.')]
+page(12,'Appendix / sources','Evidence behind the problem and audience.','Sources checked 30 November 2026. Links are clickable; all slide text is selectable.')
 for i,(title,url,desc) in enumerate(sources[:4]):
  y=394-i*74
  text(39,y,880,title,13,TEAL,True)
@@ -165,13 +176,13 @@ for i,(title,url,desc) in enumerate(sources[:4]):
  c.linkURL(url,(36,y-63,924,y+3),relative=0,thickness=0)
 foot('Audience formula: units × scenario participation × one team × assumed team size. Inputs 5–10%, one team and 5–10 adults are team assumptions, not sourced rates.')
 done()
-page(12,'Appendix / sources & boundaries','Dependencies, comparisons and claim boundaries.','One status: working in-app prototype; simulated calls; real telephony and free-form call responses in development.')
+page(13,'Appendix / sources & boundaries','Dependencies, comparisons and claim boundaries.','One status: working in-app prototype; simulated calls; real telephony and free-form call responses in development.')
 for i,(title,url,desc) in enumerate(sources[4:]):
- y=394-i*65
+ y=394-i*56
  text(39,y,880,title,12.5,TEAL,True)
  text(39,y-21,880,desc,10.5,MUTED,maxh=37)
  c.linkURL(url,(36,y-54,924,y+3),relative=0,thickness=0)
-text(39,121,880,'Boundaries: 18–50 is our audience choice, not a verified Wispr demographic. NSS includes mixed age groups; adult and language-fit eligibility remain unmeasured. Team/participant counts are scenario places, not unique verified users. Tests do not establish impact or speech accuracy. Scenarios are illustrative. No exclusive feature or competitor-superiority claim is made.',10,MUTED,maxh=66)
+text(39,99,880,'Boundaries: 18–50 is our audience choice, not a verified Wispr demographic. NSS includes mixed age groups; adult and language-fit eligibility remain unmeasured. Team/participant counts are scenario places, not unique verified users. Tests do not establish impact or speech accuracy. Scenarios are illustrative. No exclusive feature or competitor-superiority claim is made.',10,MUTED,maxh=55)
 done()
 c.save()
 (OUT/'deck-layout.json').write_text(json.dumps(BOXES,indent=2))
@@ -180,4 +191,4 @@ try:
  doc=pymupdf.open(OUT/'Common_Ground_Pitch_Deck_v2.pdf')
  (OUT/'deck-text.txt').write_text('\n\n'.join(f'SLIDE {i+1}\n'+p.get_text() for i,p in enumerate(doc)))
 except ImportError:pass
-print('Built 12-page deck:',OUT/'Common_Ground_Pitch_Deck_v2.pdf')
+print('Built 13-page deck:',OUT/'Common_Ground_Pitch_Deck_v2.pdf')
