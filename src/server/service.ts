@@ -39,12 +39,14 @@ import {
   type SettingKey,
   type Suggestion,
   type Translations,
+  type VoiceSetup,
 } from '../shared/api'
 import { transaction } from './db'
 import { summarizeConversation } from './summary'
 import type { PlanVisit } from '../web/lib/plan'
-import { badRequest, conflict, forbidden, notFound } from './errors'
+import { HttpError, badRequest, conflict, forbidden, notFound } from './errors'
 import { createStore, type CallRow, type MemberRow, type MessageRow, type StoredDecision } from './store'
+import { createSecretBox } from './group-keys'
 
 export type ServiceOptions = {
   db: DatabaseSync
@@ -52,6 +54,8 @@ export type ServiceOptions = {
   anthropicApiKey?: string
   sarvamApiKey?: string
   sarvamFetch?: typeof fetch
+  // 32 raw bytes. Enables group-owned Sarvam keys; absent leaves only the server key.
+  groupKeysEncryptionKey?: Buffer
   publicBaseUrl?: string
   callDelayMs?: number
   now?: () => Date
@@ -77,12 +81,48 @@ export function createService(options: ServiceOptions) {
   const starting = new Set<string>()
 
   let transcriptionsInFlight = 0
-  const speechCache = new Map<string, { audios: string[]; expires: number }>()
+  const speechCache = new Map<string, { audios: string[]; expires: number; groupId: string; bytes: number }>()
   const speechPending = new Map<string, Promise<{ audios: string[] }>>()
   let speechCacheBytes = 0
   const sarvamKey = options.sarvamApiKey?.trim()
+  const secrets = options.groupKeysEncryptionKey ? createSecretBox(options.groupKeysEncryptionKey) : undefined
+  const SARVAM_SETTING = 'sarvam_api_key'
+  const fingerprint = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24)
+
+  // The credential a group's Sarvam calls use. A saved group key is used alone. If it cannot be opened, the
+  // apiKey is empty so the call fails instead of falling back to the team key. Demo groups have public
+  // identities, so they never use a group key. The scope names the key for caches and in-flight requests;
+  // replacing or removing a key changes the scope, so nothing generated with the old key is reused.
+  type VoiceCredential = { apiKey: string; scope: string }
+  function voiceCredentialOf(groupId: string): VoiceCredential | undefined {
+    const sealed = store.group(groupId)?.isDemo ? undefined : store.voiceKey(groupId)
+    if (sealed !== undefined) {
+      return { apiKey: secrets?.open(groupId, SARVAM_SETTING, sealed) ?? '', scope: `group:${groupId}:${fingerprint(sealed)}` }
+    }
+    return sarvamKey ? { apiKey: sarvamKey, scope: 'server' } : undefined
+  }
+
+  function voiceError(error: SarvamError, voice: VoiceCredential): string {
+    if (error.kind === 'credentials' && voice.scope !== 'server') {
+      return 'Sarvam rejected this group’s voice key. Ask a group admin to check or replace it in voice settings.'
+    }
+    return error.message
+  }
 
   const intelligence = sarvamKey ? { apiKey: sarvamKey, fetchImpl: options.sarvamFetch } : undefined
+
+  function forgetSpeech(groupId: string) {
+    for (const [id, entry] of speechCache) if (entry.groupId === groupId) { speechCacheBytes -= entry.bytes; speechCache.delete(id) }
+  }
+
+  function voiceSetupOf(member: MemberRow): VoiceSetup {
+    const group = store.group(member.groupId)
+    return {
+      canConfigure: Boolean(secrets && member.isAdmin && group && !group.isDemo),
+      groupKeyConfigured: Boolean(group && !group.isDemo && store.voiceKey(group.id) !== undefined),
+    }
+  }
+
   const normalizations = new Map<string, Promise<string>>()
   const translationsPending = new Map<string, Promise<void>>()
   const summaries = new Map<string, Promise<Awaited<ReturnType<typeof summarizeConversation>>>>()
@@ -114,7 +154,7 @@ export function createService(options: ServiceOptions) {
       missing: absent,
     })
     return [
-      build('sarvam', sarvamKey ? [] : ['SARVAM_API_KEY']),
+      build('sarvam', voiceCredentialOf(groupId)?.apiKey ? [] : ['SARVAM_API_KEY']),
       build('wispr', missing('wispr_api_key')),
       build('llm', missing('anthropic_api_key')),
       build('vobiz', [
@@ -439,6 +479,7 @@ export function createService(options: ServiceOptions) {
         })),
       notifications: store.notifications(member.id),
       integrations: integrations(group.id),
+      voiceSetup: voiceSetupOf(member),
     }
   }
 
@@ -628,20 +669,21 @@ export function createService(options: ServiceOptions) {
     input: { text: string; language: Language; audio?: Buffer },
   ): Promise<DraftResult> {
     const settings = settingsOf(member.groupId)
+    const voice = voiceCredentialOf(member.groupId)
     let text = input.text
     let language = detectTextLanguage(text, input.language)
-    if (!text && input.audio && sarvamKey) {
+    if (!text && input.audio && voice) {
       if (transcriptionsInFlight >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
       transcriptionsInFlight += 1
       try {
-        const result = await transcribeWithSarvam({ audio: input.audio, language: input.language, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })
+        const result = await transcribeWithSarvam({ audio: input.audio, language: input.language, apiKey: voice.apiKey, fetchImpl: options.sarvamFetch })
         text = result.text
         language = result.language
       } catch (error) {
-        throw badRequest(error instanceof SarvamError ? error.message : 'Could not read the recording. Please record again.')
+        throw badRequest(error instanceof SarvamError ? voiceError(error, voice) : 'Could not read the recording. Please record again.')
       } finally { transcriptionsInFlight -= 1 }
     }
-    if (!text && input.audio && !sarvamKey && settings.wispr_api_key) {
+    if (!text && input.audio && !voice && settings.wispr_api_key) {
       try {
         const result = await transcribeWithWispr({
           audioBase64: input.audio.toString('base64'),
@@ -724,26 +766,30 @@ export function createService(options: ServiceOptions) {
     audioPath,
 
     async speech(member: MemberRow, text: string, language: Language, rate: number) {
-      if (!sarvamKey) throw badRequest('Voice service is not configured. You can still read the plan.')
-      const key = createHash('sha256').update(JSON.stringify([member.groupId, text, language, rate])).digest('hex')
+      const voice = voiceCredentialOf(member.groupId)
+      if (!voice) throw badRequest('Voice service is not configured. You can still read the plan.')
+      const key = createHash('sha256').update(JSON.stringify([member.groupId, voice.scope, text, language, rate])).digest('hex')
       const cached = speechCache.get(key)
       if (cached && cached.expires > now().getTime()) return { audios: cached.audios }
       if (speechPending.has(key)) return speechPending.get(key)!
       if (speechPending.size >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
       const generate = async () => {
         try {
-          const result = await synthesizeWithSarvam({ text, language, rate, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })
+          const result = await synthesizeWithSarvam({ text, language, rate, apiKey: voice.apiKey, fetchImpl: options.sarvamFetch })
           const bytes = result.audios.reduce((sum, audio) => sum + audio.length, 0)
           for (const [id, entry] of speechCache) {
             if (entry.expires <= now().getTime() || speechCache.size >= 100 || speechCacheBytes + bytes > 20 * 1024 * 1024) {
-              speechCacheBytes -= entry.audios.reduce((sum, audio) => sum + audio.length, 0)
+              speechCacheBytes -= entry.bytes
               speechCache.delete(id)
             }
           }
-          speechCache.set(key, { ...result, expires: now().getTime() + 60 * 60 * 1000 })
-          speechCacheBytes += bytes
+          // A key replaced while this was in flight must not leave its audio behind for the new key.
+          if (voiceCredentialOf(member.groupId)?.scope === voice.scope) {
+            speechCache.set(key, { audios: result.audios, expires: now().getTime() + 60 * 60 * 1000, groupId: member.groupId, bytes })
+            speechCacheBytes += bytes
+          }
           return result
-        } catch (error) { throw badRequest(error instanceof SarvamError ? error.message : 'Could not generate speech. Please try again.') }
+        } catch (error) { throw badRequest(error instanceof SarvamError ? voiceError(error, voice) : 'Could not generate speech. Please try again.') }
         finally { speechPending.delete(key) }
       }
       const pending = generate()
@@ -1190,6 +1236,19 @@ export function createService(options: ServiceOptions) {
           store.saveSetting(member.groupId, key as SettingKey, value)
         }
       })
+    },
+
+    // Admin-only. The key is sealed before it reaches the store, and nothing here returns or logs it.
+    saveVoiceKey(member: MemberRow, apiKey: string): VoiceSetup {
+      const group = store.group(member.groupId)
+      if (!group) throw notFound('Group not found')
+      if (!member.isAdmin) throw forbidden('Only the admin can change the voice key')
+      if (group.isDemo) throw forbidden('Demo groups use the team voice service')
+      if (!secrets) throw new HttpError(503, 'Group voice keys are not enabled on this server')
+      store.saveVoiceKey(member.groupId, apiKey ? secrets.seal(member.groupId, SARVAM_SETTING, apiKey) : undefined, stamp())
+      forgetSpeech(member.groupId)
+      changed(member.groupId)
+      return voiceSetupOf(member)
     },
 
     simulatedCall(member: MemberRow, id: string): CallRow {

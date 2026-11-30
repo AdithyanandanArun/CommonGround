@@ -112,8 +112,14 @@ export const SETTING_KEYS: SettingKey[] = [
   'vobiz_from_number',
 ]
 
+// Group voice setup, shared by the admin controls. Only booleans: a saved key is never sent back.
+export type VoiceSetup = { canConfigure: boolean; groupKeyConfigured: boolean }
+export type VoiceSettingsBody = { sarvamApiKey: string }
+export type VoiceSettingsResult = { ok: true; voiceSetup: VoiceSetup }
+
 export type GroupState = {
   needsReconciliation?: boolean
+  voiceSetup?: VoiceSetup
   revision?: number
   formerMembers?: { id: string; name: string }[]
   testingMode?: boolean

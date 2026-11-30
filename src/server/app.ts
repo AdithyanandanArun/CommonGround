@@ -422,6 +422,13 @@ export async function createApp(options: AppOptions) {
     return ok
   })
 
+  // Group admins set the group's own Sarvam key. Rate-limited because each attempt is a credential write.
+  app.put('/api/voice-settings', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
+    const member = me(request)
+    const key = validate.sarvamKey(validate.asBody(request.body))
+    return { ok: true, voiceSetup: service.saveVoiceKey(member, key) }
+  })
+
   app.post<IdParams>('/api/calls/:id/answer', async (request) => {
     service.answer(service.simulatedCall(me(request), request.params.id))
     return ok

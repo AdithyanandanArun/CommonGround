@@ -82,3 +82,13 @@ export function versionNumber(value: unknown): number {
   if (!Number.isInteger(value) || (value as number) < 1) throw badRequest('Invalid version')
   return value as number
 }
+
+// Empty removes the group's key. Anything else must look like one printable token; the value is never echoed.
+export function sarvamKey(body: Body): string {
+  const value = body.sarvamApiKey
+  if (typeof value !== 'string' || value.length > 512) throw badRequest('Enter a valid Sarvam API key')
+  const key = value.trim()
+  if (!key) return ''
+  if (!/^[\x21-\x7e]{8,256}$/.test(key)) throw badRequest('Enter a valid Sarvam API key')
+  return key
+}

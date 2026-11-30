@@ -6,7 +6,7 @@ You leave a group chat with one plan and return to a different one. The messages
 
 Common Ground is a voice-first coordination prototype for small groups: friends planning a trip, students working together, volunteers organising an event, or families sharing responsibilities. It turns spoken discussion into explicit arrangements, tracks agreement on each version, and explains important changes when someone returns.
 
-Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. Real outbound calling and public hosting remain deferred.
+Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. The hackathon preview is hosted on Render Free. Real outbound calling remains deferred.
 
 ## The core flow
 
@@ -53,7 +53,7 @@ Open **http://localhost:3000**. A fresh browser starts at login/signup. After lo
 
 Docker stores the database and recordings in the `app-data` volume. Stopping or restarting the app preserves that volume.
 
-Without external keys, local accounts, groups, typing, prepared demo phrases, rule-based interpretation, decisions, inline responses and simulated calls work. Natural speech recognition and arbitrary translation require the team-configured Sarvam service. Browser speech can provide playback when the device has a matching language voice.
+Without external keys, local accounts, groups, typing, prepared demo phrases, rule-based interpretation, decisions, inline responses and simulated calls work. Natural speech recognition requires a team or group Sarvam key. Automatic Sarvam translation uses the team key. Browser speech can provide playback when the device has a matching language voice.
 
 ## Enable the full voice flow
 
@@ -65,7 +65,9 @@ cp .env.example .env
 docker compose up --build -d --force-recreate
 ```
 
-Users never enter API keys. The key stays on the server; General settings contains no Connections or credential form.
+For bring-your-own-key setup, set `GROUP_KEYS_ENCRYPTION_KEY` in the server environment to the output of `openssl rand -base64 32`. Keep it unchanged across restarts so saved group keys remain readable. Group admins can then create a group and save a Sarvam key from its voice setup. One key covers transcription and spoken playback for the group. The server encrypts it at rest and never sends it back to the browser. The prepared demo uses the team key when configured.
+
+The public Render Free preview can reset accounts, recordings and saved group keys after idle periods, restarts or redeploys.
 
 The Sarvam integration uses:
 
@@ -84,6 +86,7 @@ Long recordings are split into 25-second WAV chunks for transcription. Generated
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | Team-owned transcription, translation, speech and contextual AI | Empty; reduced-functionality mode |
+| `GROUP_KEYS_ENCRYPTION_KEY` | Enables group admins to save an encrypted voice key. Use 32 random bytes encoded as base64. | Empty; group setup disabled |
 | `ANTHROPIC_API_KEY` | Optional alternative interpretation/translation integration; not needed for the Sarvam flow | Empty |
 | `PORT` | Local Node server port; Compose publishes `3000:3000` | `3000` |
 | `HOST` | Server bind address | `0.0.0.0` |

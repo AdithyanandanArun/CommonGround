@@ -2,6 +2,7 @@ import { existsSync, writeFileSync, unlinkSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createApp } from './app'
 import { openDatabase } from './db'
+import { groupKeysKeyFromEnv } from './group-keys'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 
@@ -28,6 +29,7 @@ const { app, service } = await createApp({
   publicBaseUrl,
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   sarvamApiKey: process.env.SARVAM_API_KEY,
+  groupKeysEncryptionKey: groupKeysKeyFromEnv(process.env.GROUP_KEYS_ENCRYPTION_KEY),
   webDir: 'dist/web',
   testingMode: process.env.LOCAL_TESTING === 'true',
   allowLegacyAccess: process.env.LOCAL_TESTING === 'true',

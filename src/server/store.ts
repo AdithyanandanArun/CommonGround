@@ -451,6 +451,16 @@ export function createStore(db: DatabaseSync) {
       )
     },
 
+    // Sealed value only; callers open it with the group key box and never return or log the result.
+    voiceKey(groupId: string): string | undefined {
+      return get('select sealed from group_voice_keys where group_id = ?', groupId)?.sealed as string | undefined
+    },
+
+    saveVoiceKey(groupId: string, sealed: string | undefined, at: string): void {
+      if (sealed === undefined) run('delete from group_voice_keys where group_id = ?', groupId)
+      else run('insert or replace into group_voice_keys (group_id, sealed, updated_at) values (?, ?, ?)', groupId, sealed, at)
+    },
+
     saveSetting: (groupId: string, key: SettingKey, value: string) =>
       value
         ? run('insert or replace into settings values (?, ?, ?)', groupId, key, value)

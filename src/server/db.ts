@@ -87,6 +87,10 @@ create table if not exists settings (
   group_id text not null references groups(id) on delete cascade, key text not null,
   value text not null, primary key (group_id, key)
 );
+-- One sealed Sarvam key per group (see group-keys.ts). Never read back as plaintext.
+create table if not exists group_voice_keys (
+  group_id text primary key references groups(id) on delete cascade, sealed text not null, updated_at text not null
+);
 create table if not exists events (
   id integer primary key autoincrement, group_id text not null references groups(id) on delete cascade,
   member_id text, type text not null, detail text not null, created_at text not null
