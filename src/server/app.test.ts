@@ -538,3 +538,168 @@ describe('local accounts', () => {
     expect((await send('POST', '/auth/register', { ...credentials, email: 'other@example.com' }, 'invalid')).status).toBe(401)
   })
 })
+
+describe('Test 2 account preferences and group settings', () => {
+  const credentials = { name: 'Owner', email: 'owner2@example.com', password: 'test-password', language: 'hi' }
+  it('persists the signup language and applies general preferences to existing and future groups', async () => {
+    const owner = (await send('POST', '/auth/register', credentials)).data
+    expect(owner.account.language).toBe('hi')
+    const first = (await send('POST', '/account/groups', { groupName: 'First' }, owner.token)).data as Session
+    const second = (await send('POST', '/account/groups', { groupName: 'Second' }, owner.token)).data as Session
+    expect((await stateOf(first)).me.language).toBe('hi')
+    expect((await send('PATCH', '/profile', { name: 'Renamed', language: 'ta' }, first.token)).status).toBe(200)
+    expect((await stateOf(second)).me).toMatchObject({ name: 'Renamed', language: 'ta' })
+    const loggedIn = (await send('POST', '/auth/login', credentials)).data
+    expect(loggedIn.account).toMatchObject({ name: 'Renamed', language: 'ta' })
+    const third = (await send('POST', '/account/groups', { groupName: 'Third' }, loggedIn.token)).data as Session
+    expect((await stateOf(third)).me.language).toBe('ta')
+    expect((await send('POST', '/auth/register', { ...credentials, email: 'invalid@example.com', language: 'xx' })).status).toBe(400)
+  })
+  it('supports explicit opt-in on join and keeps call consent specific to each group', async () => {
+    const owner = (await send('POST', '/auth/register', credentials)).data
+    const group = (await send('POST', '/account/groups', { groupName: 'Shared' }, owner.token)).data as Session
+    const inviteCode = (await stateOf(group)).group.inviteCode
+    const guest = (await send('POST', '/auth/register', { ...credentials, name: 'Guest', email: 'guest2@example.com', language: 'ml' })).data
+    const joined = (await send('POST', '/account/groups', { inviteCode, phone: '+919876543210', callOptIn: true }, guest.token)).data as Session
+    expect((await stateOf(joined)).me).toMatchObject({ language: 'ml', phone: '+919876543210', callOpptIn: true })
+    const other = (await send('POST', '/account/groups', { groupName: 'Private' }, guest.token)).data as Session
+    expect((await stateOf(other)).me.callOpptIn).toBe(false)
+    await send('PATCH', '/me', { callOptIn: false }, joined.token)
+    expect((await stateOf(joined)).me.callOpptIn).toBe(false)
+  })
+  it('only permits the creator to delete, even if another member becomes an admin, and invalidates all memberships', async () => {
+    const owner = (await send('POST', '/auth/register', credentials)).data
+    const group = (await send('POST', '/account/groups', { groupName: 'Delete me' }, owner.token)).data as Session
+    const initial = await stateOf(group)
+    expect(initial.group.creatorMemberId).toBe(group.memberId)
+    const joined = (await send('POST', '/join', { inviteCode: initial.group.inviteCode, name: 'Guest', language: 'en' })).data as Session
+    db.prepare('update members set is_admin = 1 where id = ?').run(joined.memberId)
+    expect((await send('DELETE', '/group', undefined, joined.token)).status).toBe(403)
+    const untouched = (await send('POST', '/account/groups', { groupName: 'Keep me' }, owner.token)).data as Session
+    await say(group, 'Let us meet on Monday', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+    expect((await send('DELETE', '/group', undefined, group.token)).status).toBe(200)
+    expect((await send('GET', '/state', undefined, group.token)).status).toBe(401)
+    expect((await send('GET', '/state', undefined, joined.token)).status).toBe(401)
+    expect((await send('GET', `/invites/${initial.group.inviteCode}`)).status).toBe(404)
+    expect((await stateOf(untouched)).group.name).toBe('Keep me')
+    expect((await send('GET', '/auth/me', undefined, owner.token)).data.sessions).toHaveLength(1)
+  })
+})
+
+describe('Test 3 conversation delivery', () => {
+  it('detects Malayalam audio independently of an English profile and delivers translated text', async () => {
+    await context.app.close(); db.close()
+    const sarvamFetch: typeof fetch = async (url, init) => {
+      if (String(url).endsWith('/speech-to-text')) {
+        expect((init?.body as FormData).get('language_code')).toBe('unknown')
+        return new Response(JSON.stringify({ transcript: 'നമുക്ക് നാളെ കാണാം', language_code: 'ml-IN' }))
+      }
+      const body = JSON.parse(String(init?.body))
+      if (String(url).endsWith('/translate')) return new Response(JSON.stringify({ translated_text: `Translated ${body.target_language_code}` }))
+      const input = JSON.parse(body.messages[1].content)
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ kind: 'proposal', text: input.text, affectedMemberIds: [], dependsOn: [], targetDecisionId: null }) } }] }))
+    }
+    await build({ sarvamApiKey: 'test-key', sarvamFetch })
+    const owner = (await send('POST', '/groups', { groupName: 'Languages', name: 'English', language: 'en' })).data as Session
+    const draft = await send('POST', '/messages', { text: '', language: 'en', audioBase64: Buffer.from(encodeWav(new Float32Array(16000), 16000)).toString('base64') }, owner.token)
+    expect(draft.data.message.language).toBe('ml')
+    expect((await send('POST', `/messages/${draft.data.message.id}/send`, { text: draft.data.message.text }, owner.token)).status).toBe(200)
+    await send('POST', '/translations/refresh', {}, owner.token)
+    expect((await stateOf(owner)).messages.find((message) => message.status === 'posted')?.translations).toMatchObject({ en: 'Translated en-IN', hi: 'Translated hi-IN', ta: 'Translated ta-IN' })
+  })
+  it('sends ordinary messages without requiring a decision and records only explicit, unambiguous agreement', async () => {
+    const owner = (await send('POST', '/groups', { groupName: 'Conversation', name: 'Owner', language: 'en' })).data as Session
+    const emptyVote = (await send('POST', '/messages', { text: 'I agree', language: 'en' }, owner.token)).data as DraftResult
+    expect((await send('POST', `/messages/${emptyVote.message.id}/send`, { text: 'I agree' }, owner.token)).status).toBe(200)
+    expect((await stateOf(owner)).decisions).toHaveLength(0)
+    const proposal = (await send('POST', '/messages', { text: 'Let us meet tomorrow', language: 'en' }, owner.token)).data as DraftResult
+    await send('POST', `/messages/${proposal.message.id}/send`, { text: "Let's meet tomorrow" }, owner.token)
+    expect((await stateOf(owner)).decisions).toHaveLength(1)
+    expect((await send('POST', `/messages/${proposal.message.id}/send`, { text: 'duplicate' }, owner.token)).status).toBe(409)
+  })
+  it('tracks unread posted messages per member and read boundaries without treating drafts or own messages as unread', async () => {
+    const owner = (await send('POST', '/groups', { groupName: 'Unread', name: 'Owner', language: 'en' })).data as Session
+    const guest = (await send('POST', '/join', { inviteCode: (await stateOf(owner)).group.inviteCode, name: 'Guest', language: 'en' })).data as Session
+    await send('POST', '/messages', { text: 'Draft only', language: 'en' }, owner.token)
+    expect((await send('GET', '/inbox', undefined, guest.token)).data.groups[0].unreadCount).toBe(0)
+    await say(owner, 'First update', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+    const first = (await stateOf(guest)).messages.find((message) => message.status === 'posted')!
+    await say(owner, 'Second update', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+    expect((await send('GET', '/inbox', undefined, guest.token)).data.groups[0].unreadCount).toBe(2)
+    expect((await send('GET', '/inbox', undefined, owner.token)).data.groups[0].unreadCount).toBe(0)
+    await send('POST', '/read', { messageId: first.id }, guest.token)
+    expect((await send('GET', '/inbox', undefined, guest.token)).data.groups[0].unreadCount).toBe(1)
+    expect((await stateOf(owner)).members.find((member) => member.id === guest.memberId)?.unreadCount).toBe(1)
+    expect((await send('POST', '/read', { messageId: 'foreign-id' }, guest.token)).status).toBe(404)
+  })
+  it('produces a recap even without decisions and stays silent for an unchanged visit', async () => {
+    const owner = (await send('POST', '/groups', { groupName: 'Recap', name: 'Owner', language: 'en' })).data as Session
+    await say(owner, 'The venue entrance is on the east side.', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+    const result = await send('POST', '/summary', {}, owner.token)
+    expect(result.data).toMatchObject({ source: 'fallback', hasUpdates: true, messageCount: 1 })
+    expect(result.data.text).toContain('venue entrance')
+    const current = await stateOf(owner)
+    const previous = { decisions: {}, messageIds: current.messages.filter((message) => message.status === 'posted').map((message) => message.id) }
+    expect((await send('POST', '/summary', { previous }, owner.token)).data.hasUpdates).toBe(false)
+    expect((await send('POST', '/summary', { previous: { decisions: 'invalid' } }, owner.token)).status).toBe(400)
+  })
+  it('only offers simulated calls for consented members and a confirmed plan', async () => {
+    const owner = (await send('POST', '/groups', { groupName: 'Call', name: 'Owner', language: 'en' })).data as Session
+    const guest = (await send('POST', '/join', { inviteCode: (await stateOf(owner)).group.inviteCode, name: 'Guest', language: 'en' })).data as Session
+    expect((await send('POST', `/members/${guest.memberId}/call`, {}, owner.token)).status).toBe(403)
+    await send('PATCH', '/me', { phone: '+919876543210', callOptIn: true }, guest.token)
+    expect((await send('POST', `/members/${guest.memberId}/call`, {}, owner.token)).status).toBe(400)
+    await say(owner, "Let's meet tomorrow", { kind: 'proposal', affectedMemberIds: [], dependsOn: [] })
+    const decision = (await stateOf(owner)).decisions[0]!
+    await send('POST', `/decisions/${decision.id}/vote`, { choice: 'agree', version: 1 }, guest.token)
+    expect((await send('POST', `/members/${guest.memberId}/call`, {}, owner.token)).status).toBe(200)
+    const calls = (await stateOf(owner)).calls.filter((call) => call.memberId === guest.memberId)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.provider).toBe('simulated')
+  })
+})
+
+it('uses a verified AI summary for ordinary conversation and falls back when verification rejects it', async () => {
+  await context.app.close(); db.close()
+  let supported = true
+  const sarvamFetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body))
+    if (body.target_language_code) return new Response(JSON.stringify({ translated_text: 'Translated detail' }))
+    const verifying = body.messages[0].content.startsWith('Check a proposed summary')
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(verifying ? { supported } : { text: 'Owner said the venue entrance is on the east side.' }) } }] }))
+  }
+  await build({ sarvamApiKey: 'key', sarvamFetch })
+  const owner = (await send('POST', '/groups', { groupName: 'Summary', name: 'Owner', language: 'en' })).data as Session
+  await say(owner, 'The venue entrance is on the east side.', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+  expect((await send('POST', '/summary', {}, owner.token)).data).toMatchObject({ source: 'ai', hasUpdates: true })
+  supported = false
+  await say(owner, 'Please use the east entrance.', { kind: 'chat', affectedMemberIds: [], dependsOn: [] })
+  expect((await send('POST', '/summary', {}, owner.token)).data.source).toBe('fallback')
+})
+
+it('automatically revises the referenced plan and resets agreement for the new version', async () => {
+  await context.app.close(); db.close()
+  const sarvamFetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body))
+    if (body.target_language_code) return new Response(JSON.stringify({ translated_text: 'Translated detail' }))
+    const input = JSON.parse(body.messages[1].content)
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ kind: 'proposal', text: input.text, affectedMemberIds: [], dependsOn: [], targetDecisionId: input.text.includes('instead') ? input.decisions[0]?.id : null }) } }] }))
+  }
+  await build({ sarvamApiKey: 'key', sarvamFetch })
+  const owner = (await send('POST', '/groups', { groupName: 'Revision', name: 'Owner', language: 'en' })).data as Session
+  const guest = (await send('POST', '/join', { inviteCode: (await stateOf(owner)).group.inviteCode, name: 'Guest', language: 'en' })).data as Session
+  async function auto(text: string) {
+    const draft = (await send('POST', '/messages', { text, language: 'en' }, owner.token)).data as DraftResult
+    expect((await send('POST', `/messages/${draft.message.id}/send`, { text }, owner.token)).status).toBe(200)
+  }
+  await auto("Let's meet at six")
+  const first = (await stateOf(owner)).decisions[0]!
+  await send('POST', `/decisions/${first.id}/vote`, { choice: 'agree', version: 1 }, guest.token)
+  await auto("Let's meet at seven instead")
+  const decisions = (await stateOf(owner)).decisions
+  expect(decisions).toHaveLength(1)
+  expect(decisions[0]?.id).toBe(first.id)
+  expect(decisions[0]?.versions.at(-1)).toMatchObject({ number: 2, text: "Let's meet at seven instead" })
+  expect(decisions[0]?.status).toBe('reopened')
+  expect(decisions[0]?.versions.at(-1)?.votes.some((vote) => vote.memberId === guest.memberId)).toBe(false)
+})

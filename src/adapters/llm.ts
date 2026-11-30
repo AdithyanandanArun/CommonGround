@@ -7,7 +7,7 @@ const kinds = ['agree', 'object', 'question', 'change', 'constraint', 'commitmen
 const languages: Language[] = ['en', 'ml', 'hi', 'ta']
 const maxTextLength = 2000
 
-const suggestionSchema = {
+export const suggestionSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['kind', 'text', 'affectedMemberIds', 'dependsOn', 'targetDecisionId'],
@@ -44,7 +44,7 @@ export function validateSuggestion(raw: unknown, input: InterpretInput): Suggest
   if (target !== null && (typeof target !== 'string' || !decisionIds.has(target))) return null
   if (target !== null) {
     const decision = input.decisions.find((candidate) => candidate.id === target)
-    if (!decision || decision.status === 'withdrawn' || !['agree', 'object', 'change'].includes(raw.kind)) return null
+    if (!decision || decision.status === 'withdrawn' || !['agree', 'object', 'change', 'proposal', 'commitment'].includes(raw.kind)) return null
     if (raw.kind === 'agree' && decision.status === 'agreed') return null
   }
   if (target === null && ['agree', 'object', 'change'].includes(raw.kind)) {
@@ -56,7 +56,7 @@ export function validateSuggestion(raw: unknown, input: InterpretInput): Suggest
       source: 'llm',
     }
   }
-  if (target !== null && !['agree', 'object', 'change'].includes(raw.kind)) return null
+  if (target !== null && !['agree', 'object', 'change', 'proposal', 'commitment'].includes(raw.kind)) return null
   return {
     kind: raw.kind as Suggestion['kind'],
     text: input.text.trim(),

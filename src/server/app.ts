@@ -11,6 +11,7 @@ import { HttpError, badRequest, forbidden } from './errors'
 import { createService, type ServiceOptions } from './service'
 import type { CallRow, MemberRow } from './store'
 import * as validate from './validate'
+import { readPreviousVisit } from './summary'
 import { localAuth } from './auth'
 
 export type AppOptions = Omit<ServiceOptions, 'onChange' | 'isOnline'> & {
@@ -135,7 +136,8 @@ export async function createApp(options: AppOptions) {
   app.post('/api/auth/register', authLimit, async (request, reply) => {
     const { body, email, password } = credentials(request.body)
     const profile = request.headers.authorization ? me(request) : undefined
-    const account = await auth.register(validate.text(body, 'name', 40), email, password, profile?.profileId)
+    const account = await auth.register(validate.text(body, 'name', 40), email, password, profile?.profileId, body.language === undefined ? 'en' : validate.language(body))
+    if (profile) service.updateProfile(profile, { name: account.name, language: account.language })
     reply.header('cache-control', 'no-store')
     return { account, token: auth.issue(account), sessions: service.accountGroups(account.id) }
   })
@@ -155,8 +157,8 @@ export async function createApp(options: AppOptions) {
     const account = auth.resolve(tokenOf(request))
     const body = validate.asBody(request.body)
     return service.accountGroup(account, body.inviteCode
-      ? { inviteCode: validate.text(body, 'inviteCode', 64) }
-      : { groupName: validate.text(body, 'groupName', 60) })
+      ? { inviteCode: validate.text(body, 'inviteCode', 64), phone: validate.phone(body), callOptIn: validate.flag(body, 'callOptIn') }
+      : { groupName: validate.text(body, 'groupName', 60), phone: validate.phone(body), callOptIn: validate.flag(body, 'callOptIn') })
   })
 
   app.get('/api/health', async () => ok)
@@ -203,7 +205,42 @@ export async function createApp(options: AppOptions) {
     return service.createGroupWithProfiles(me(request), validate.text(body, 'groupName', 60), validate.ids(body, 'profileIds'))
   })
 
+  app.delete('/api/group', async (request) => {
+    const member = me(request)
+    const memberIds = service.store.members(member.groupId).map((entry) => entry.id)
+    await service.deleteGroup(member)
+    for (const id of memberIds) for (const socket of sockets.get(id) ?? []) socket.close(4401, 'Group deleted')
+    return ok
+  })
+  app.patch('/api/profile', async (request) => {
+    const body = validate.asBody(request.body)
+    service.updateProfile(me(request), {
+      ...('name' in body ? { name: validate.text(body, 'name', 40) } : {}),
+      ...('language' in body ? { language: validate.language(body) } : {}),
+    })
+    return ok
+  })
+
   app.get('/api/state', async (request) => service.state(me(request)))
+  app.get('/api/inbox', async (request) => ({ groups: service.inbox(me(request)) }))
+  app.post('/api/read', async (request) => {
+    service.markRead(me(request), validate.text(validate.asBody(request.body), 'messageId', 100))
+    return ok
+  })
+  app.post('/api/summary', { config: { rateLimit: { max: 40, timeWindow: '1 minute' } } }, async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return service.summary(me(request), readPreviousVisit(validate.asBody(request.body).previous))
+  })
+  app.post('/api/translations/refresh', strict, async (request) => { await service.translateMessages(me(request)); return ok })
+  app.post<IdParams>('/api/members/:id/call', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
+    service.requestCall(me(request), request.params.id)
+    return ok
+  })
+  app.post<IdParams>('/api/messages/:id/send', async (request) => {
+    await service.sendAutomatically(me(request), request.params.id, validate.text(validate.asBody(request.body), 'text', 2000))
+    return ok
+  })
+
 
   app.post('/api/speech', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const member = me(request)

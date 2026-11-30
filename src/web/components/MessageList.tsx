@@ -12,7 +12,7 @@ const kindKeys = {
 } as const
 
 export function MessageList() {
-  const { state, api, t } = useGroup()
+  const { state, api, t, run, busy } = useGroup()
   const listRef = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
   const [originalIds, setOriginalIds] = useState<string[]>([])
@@ -46,7 +46,7 @@ export function MessageList() {
           {!mine && <span className={`avatar avatar-small avatar-${['violet', 'orange', 'green', 'blue'][Math.max(0, state.members.findIndex((member) => member.id === message.memberId)) % 4]}`} aria-hidden="true">{author.split(/\s+/).map((part) => part[0]).slice(0, 2).join('')}</span>}
           <div className="message-stack"><article className={`voice-bubble ${mine ? 'bubble-mine' : ''}`}>
             <div className="bubble-meta"><strong>{author}</strong>{message.kind !== 'chat' && <span className="intent-tag"><Sparkles size={12} />{t(kindKeys[message.kind])}</span>}</div>
-            <div className="message-actions"><ListenButton text={shown} language={!original && translation ? state.me.language : message.language} />{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
+            <div className="message-actions">{(!untranslated || original) && <ListenButton text={shown} language={!original && translation ? state.me.language : message.language} />}{untranslated && !original && <button className="text-button" disabled={busy} onClick={() => void run(() => api.refreshTranslations())}>Translate to {languageNames[state.me.language]}</button>}{message.hasAudio && <AudioButton src={api.audioUrl(message.id)} />}</div>
             <p className="message-text" lang={!original && translation ? state.me.language : message.language}>{shown}</p>
             <div className="translation-row"><span><Languages size={13} />{languageNames[message.language]}{untranslated && ` · ${t('untranslated')}`}</span>{translation && <button onClick={() => setOriginalIds((ids) => original ? ids.filter((id) => id !== message.id) : [...ids, message.id])}>{t(original ? 'showTranslation' : 'viewOriginal')}</button>}</div>
           </article><time className="message-time" dateTime={message.createdAt}>{new Intl.DateTimeFormat(state.me.language, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.createdAt))}{mine && <span className="double-check"> ✓</span>}</time></div>

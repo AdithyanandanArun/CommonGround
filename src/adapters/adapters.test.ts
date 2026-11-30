@@ -165,3 +165,12 @@ describe('Wispr adapter', () => {
     await expect(transcribeWithWispr({ audioBase64: 'YQ==', language: 'en', apiKey: 'private-key', fetchImpl })).rejects.not.toThrow('secret response')
   })
 })
+
+describe('contextual plan revisions', () => {
+  it('accepts a revised proposal targeting a standing arrangement without inventing new IDs', () => {
+    const input = { ...baseInput, text: "Let's take a taxi instead of the car" }
+    const raw = { kind: 'proposal', text: input.text, affectedMemberIds: ['son'], dependsOn: [], targetDecisionId: 'transport' }
+    expect(validateSuggestion(raw, input)).toMatchObject({ kind: 'proposal', targetDecisionId: 'transport', source: 'llm' })
+    expect(validateSuggestion({ ...raw, targetDecisionId: 'invented' }, input)).toBeNull()
+  })
+})

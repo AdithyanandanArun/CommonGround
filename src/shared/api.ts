@@ -27,7 +27,7 @@ export type Suggestion = {
 
 export type MemberView = Member & { isAdmin: boolean; online: boolean }
 
-export type PublicMember = Omit<MemberView, 'phone'> & { hasPhone: boolean }
+export type PublicMember = Omit<MemberView, 'phone'> & { hasPhone: boolean; unreadCount?: number }
 
 export type MessageView = {
   id: string
@@ -111,7 +111,7 @@ export const SETTING_KEYS: SettingKey[] = [
 ]
 
 export type GroupState = {
-  group: { id: string; name: string; inviteCode: string; isDemo: boolean }
+  group: { id: string; name: string; inviteCode: string; isDemo: boolean; creatorMemberId?: string }
   me: MemberView
   members: PublicMember[]
   messages: MessageView[]
@@ -149,5 +149,8 @@ export type SocketEvent = { type: 'state'; state: GroupState }
 
 export type SpeechAudio = { audios: string[] }
 
-export type LocalAccount = { id: string; name: string; email: string }
+export type LocalAccount = { id: string; name: string; email: string; language: Language }
 export type AuthResult = { account: LocalAccount; token: string; sessions: Session[] }
+
+export type ConversationSummary = { text: string; language: Language; hasUpdates: boolean; source: 'ai' | 'fallback'; messageCount: number }
+export type InboxEntry = { groupId: string; unreadCount: number }

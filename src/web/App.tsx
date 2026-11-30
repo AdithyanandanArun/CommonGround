@@ -9,8 +9,8 @@ import { activateSession, getActiveToken, getSessions, saveSessions } from './li
 
 export default function App() {
   const [account, setAccount] = useState(readAccount)
-  const [authOpen, setAuthOpen] = useState(() => localStorage.getItem('common-ground.logged-out') === 'true' || (!readAccount() && !getSessions().length))
-  const [authIdentity, setAuthIdentity] = useState<Session | undefined>()
+  const [authOpen, setAuthOpen] = useState(() => localStorage.getItem('common-ground.logged-out') === 'true' || !readAccount())
+  const [authIdentity, setAuthIdentity] = useState<Session | undefined>(() => !readAccount() ? getSessions().find((item) => item.token === getActiveToken()) : undefined)
   useEffect(() => {
     if (!account) return
     let current = true
@@ -33,12 +33,14 @@ export default function App() {
     localStorage.setItem('common-ground.logged-out', 'true')
   }
   const [sessions, setSessions] = useState<Session[]>(() => getSessions())
-  const [activeToken, setActiveToken] = useState<string | null>(() => getActiveToken() ?? getSessions()[0]?.token ?? null)
+  const [activeToken, setActiveToken] = useState<string | null>(() => getActiveToken() ?? null)
   const [joiningInvite, setJoiningInvite] = useState(() => new URLSearchParams(location.search).has('invite'))
   const clearInvite = () => { const url = new URL(location.href); url.searchParams.delete('invite'); history.replaceState(null, '', url); setJoiningInvite(false) }
-  const activeSession = sessions.find((session) => session.token === activeToken) ?? (account ? sessions.find((item) => item.profileId === account.account.id) : sessions[0])
+  const activeSession = sessions.find((session) => session.token === activeToken && (!account || session.profileId === account.account.id)) ?? (account ? sessions.find((item) => item.profileId === account.account.id) : sessions[0])
 
   const onSessionsChange = (next: Session[], token = activeToken) => {
+    const selected = next.find((item) => item.token === token)
+    if (account && selected && selected.profileId !== account.account.id) { saveAccount(null); setAccount(null) }
     clearInvite()
     saveSessions(next, token)
     setSessions(next)
@@ -47,10 +49,10 @@ export default function App() {
   const onSessionRemoved = () => {
     const next = getSessions()
     setSessions(next)
-    setActiveToken(getActiveToken() ?? next[0]?.token ?? null)
+    setActiveToken(getActiveToken() ?? next.find((item) => account && item.profileId === account.account.id)?.token ?? null)
   }
 
-  if (authOpen) return <AuthScreen identity={authIdentity} onDone={authenticated} onBack={authIdentity ? () => setAuthOpen(false) : undefined} />
+  if (authOpen) return <AuthScreen key={authIdentity?.token ?? 'login'} identity={authIdentity} onDone={authenticated} onBack={authIdentity ? () => setAuthOpen(false) : undefined} />
 
   if (joiningInvite) return <Home onLogout={logout} identity={activeSession} sessions={sessions} initialMode="join" onBack={clearInvite} onSessionsChange={onSessionsChange} />
 

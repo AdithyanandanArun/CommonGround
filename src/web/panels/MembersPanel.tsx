@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Check, Copy, UserPlus } from 'lucide-react'
-import { type Language } from '../../shared/api'
+import { LANGUAGES, type Language } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
 import './panels.css'
@@ -129,7 +129,7 @@ export function MembersPanel() {
               value={language}
               onChange={(event) => setLanguage(event.target.value as Language)}
             >
-              {(['en'] as const).map((option) => (
+              {LANGUAGES.map((option) => (
                 <option key={option} value={option}>
                   {languageNames[option]}
                 </option>

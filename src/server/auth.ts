@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
-import type { LocalAccount } from '../shared/api'
+import type { Language, LocalAccount } from '../shared/api'
 import { HttpError } from './errors'
 
 const derive = promisify(scrypt)
@@ -9,14 +9,14 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 type AccountRow = LocalAccount & { password_hash: string }
 
 export function localAuth(db: DatabaseSync) {
-  const publicAccount = ({ id, name, email }: LocalAccount): LocalAccount => ({ id, name, email })
+  const publicAccount = ({ id, name, email, language }: LocalAccount): LocalAccount => ({ id, name, email, language })
   return {
-    async register(name: string, email: string, password: string, profileId?: string) {
+    async register(name: string, email: string, password: string, profileId?: string, language: Language = 'en') {
       if (db.prepare('select id from accounts where email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists')
       const salt = randomBytes(16).toString('hex')
       const key = await derive(password, salt, 64) as Buffer
-      const account = { id: profileId ?? randomUUID(), name, email }
-      try { db.prepare('insert into accounts values (?, ?, ?, ?)').run(account.id, name, email, `${salt}:${key.toString('hex')}`) }
+      const account = { id: profileId ?? randomUUID(), name, email, language }
+      try { db.prepare('insert into accounts (id, name, email, password_hash, language) values (?, ?, ?, ?, ?)').run(account.id, name, email, `${salt}:${key.toString('hex')}`, language) }
       catch { throw new HttpError(409, 'This profile or email already has an account. Please log in.') }
       return account
     },

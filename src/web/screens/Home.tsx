@@ -12,8 +12,8 @@ type FormMode = 'create' | 'join' | null
 export function Home({ sessions, onSessionsChange, onBack, initialMode, identity, onLogout }: Props) {
   const inviteFromUrl = new URLSearchParams(location.search).get('invite') ?? ''
   const [mode, setMode] = useState<FormMode>(initialMode ?? (inviteFromUrl ? 'join' : null))
-  const language = 'en' as const
   const account = readAccount()
+  const language = identity?.language ?? account?.account.language ?? 'en'
   const [name, setName] = useState(identity?.name ?? account?.account.name ?? '')
   const [groupName, setGroupName] = useState('')
   const [inviteCode, setInviteCode] = useState(inviteFromUrl)
@@ -67,11 +67,12 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
     try {
       const contact = { name: name.trim(), language, ...(phone.trim() ? { phone: phone.trim(), callOptIn } : {}) }
       const session = account && (!identity || identity.profileId === account.account.id)
-        ? await publicApi.accountGroup(account.token, mode === 'create' ? { groupName: groupName.trim() } : { inviteCode: normalizedInviteCode })
+        ? await publicApi.accountGroup(account.token, mode === 'create' ? { groupName: groupName.trim(), phone: phone.trim(), callOptIn } : { inviteCode: normalizedInviteCode, phone: phone.trim(), callOptIn })
         : identity
         ? mode === 'create' ? await createApi(identity.token).createGroup(groupName.trim()) : await createApi(identity.token).joinWithProfile(normalizedInviteCode)
         : mode === 'create' ? await publicApi.createGroup({ ...contact, groupName: groupName.trim() }) : await publicApi.join({ ...contact, inviteCode: normalizedInviteCode })
       if (mode === 'create') sessionStorage.setItem('common-ground.invite-after-create', session.groupId)
+      if (identity) await createApi(session.token).updateMe({ phone: phone.trim(), callOptIn: Boolean(phone.trim() && callOptIn) })
       openSession(session)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -100,10 +101,10 @@ export function Home({ sessions, onSessionsChange, onBack, initialMode, identity
         </>}
         {identity || account ? <p className="identity-note">{t('continuingAs')} <strong>{identity?.name ?? account?.account.name}</strong></p> : <>
           <label>{t('yourName')}<input required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
-          <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
-          {phone.trim() && <label className="check-row"><input type="checkbox" checked={callOptIn} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>}
         </>}
-        <p className="panel-note">{t('englishModeNote')}</p>
+        <label>{t('phoneOptional')}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label>
+        <label className="check-row"><input type="checkbox" checked={callOptIn} disabled={!phone.trim()} onChange={(event) => setCallOptIn(event.target.checked)} />{t('allowCalls')}</label>
+        <p className="panel-note">Call consent is optional and applies only to this group. Add a phone number to enable it. Real calls are not enabled yet.</p>
         <button className="button button-primary button-large" type="submit" disabled={busy}>{mode === 'create' ? t('create') : t('join')}</button>
       </form>}
       {error && <p className="alert-banner" role="alert">{error}</p>}

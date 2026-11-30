@@ -25,7 +25,7 @@ Open http://localhost:3000.
 
 ## Try the demo
 
-1. Choose **Try the demo family**. It opens the hospital conversation as Meera, in English.
+1. Log in or create a local account, then choose **Try the demo family** from the empty-group screen. It opens the hospital conversation as Meera, in English.
 2. Use the person menu to switch to **Arjun**, in English.
 3. Choose the sample **I can't bring the car.**, press **Send**, then confirm.
 4. Transport and the 9 AM pickup reopen. The hospital appointment stays agreed.
@@ -37,9 +37,7 @@ Open http://localhost:3000.
 
 ## Voice input and playback
 
-The current prototype uses English for every member’s input and generated speech.
-Existing member preferences are migrated to English on startup; original messages
-and recordings remain intact. Multilingual adapters remain available for future use.
+Choose English, Hindi, Tamil or Malayalam at signup or in general settings. The preference follows your profile across groups and controls the interface and translated playback. Voice input detects the spoken language independently. Demo profiles default to English. Original messages and recordings remain intact; missing translations can still play in their source language.
 
 The team configures one Sarvam key on the server. People using the app never enter keys.
 
@@ -83,15 +81,15 @@ Updated 29 November 2026.
 |---|---|
 | Decision engine | Majority voting, blocking objections, versions, dependencies, selective reopening |
 | Acknowledgement | Tracked separately from agreement, per decision version |
-| Groups | Conversation sidebar, group creation, invite link, joining, and live updates |
-| Plan recap | On return, only important changes since leaving; silent if unchanged. Full current plan is available separately |
+| Groups | Creation, invites, joining, creator-only deletion, numeric unread badges and live updates |
+| Plan recap | Conversation summaries with evidence checking and a grounded fallback; missed-update playback on return, silent if unchanged |
 | Languages | Interface and call scripts in four languages |
-| Interpretation | Keyword rules, always confirmed by the speaker |
-| Simulated phone | Identity check, keypad, retries, duplicate protection, in-app fallback |
-| Settings | Shows "Key not set" for each optional service |
+| Interpretation | Contextual Sarvam interpretation on send; optional manual corrections, rules fallback and deterministic decision validation |
+| Simulated phone | Member read status and acknowledgement tracking, consented demo-call controls, keypad and retries |
+| Settings | General profile/language preferences; group-specific call consent and creator-only deletion |
 | Storage | SQLite and original recordings on a Docker volume |
 | Docker | Build, startup without keys, and restart pass in GitHub Actions |
-| Tests | 148 passing |
+| Tests | 168 passing |
 
 The demo steps above were also run in a desktop browser. A 360px-wide layout was
 checked for sideways scrolling.

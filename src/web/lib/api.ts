@@ -1,4 +1,7 @@
+import type { PlanVisit } from './plan'
 import type {
+  ConversationSummary,
+  InboxEntry,
   AuthResult,
   AddMemberBody,
   Language,
@@ -40,10 +43,10 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
 }
 
 export const publicApi = {
-  authenticate: (register: boolean, body: { name: string; email: string; password: string }, profileToken?: string) => request<AuthResult>('POST', `/auth/${register ? 'register' : 'login'}`, body, profileToken),
+  authenticate: (register: boolean, body: { name: string; email: string; password: string; language?: Language }, profileToken?: string) => request<AuthResult>('POST', `/auth/${register ? 'register' : 'login'}`, body, profileToken),
   accountMe: (token: string) => request<Omit<AuthResult, 'token'>>('GET', '/auth/me', undefined, token),
   logout: (token: string) => request('POST', '/auth/logout', {}, token),
-  accountGroup: (token: string, body: { groupName?: string; inviteCode?: string }) => request<Session>('POST', '/account/groups', body, token),
+  accountGroup: (token: string, body: { groupName?: string; inviteCode?: string; phone?: string; callOptIn?: boolean }) => request<Session>('POST', '/account/groups', body, token),
   createGroup: (body: CreateGroupBody) => request<Session>('POST', '/groups', body),
   join: (body: JoinBody) => request<Session>('POST', '/join', body),
   invite: (code: string) =>
@@ -56,6 +59,12 @@ export function createApi(token: string) {
     request<T>(method, path, body, token)
 
   return {
+    inbox: () => call<{ groups: InboxEntry[] }>('GET', '/inbox'),
+    markRead: (messageId: string) => call('POST', '/read', { messageId }),
+    summary: (previous?: PlanVisit, signal?: AbortSignal) => request<ConversationSummary>('POST', '/summary', { previous }, token, signal),
+    refreshTranslations: () => call('POST', '/translations/refresh', {}),
+    sendAutomatically: (id: string, text: string) => call('POST', `/messages/${id}/send`, { text }),
+    callMember: (memberId: string) => call('POST', `/members/${memberId}/call`, {}),
     createGroup: (groupName: string) => call<Session>('POST', '/groups', { groupName }),
     joinWithProfile: (inviteCode: string) => call<Session>('POST', '/join-with-profile', { inviteCode }),
     speech: (text: string, language: Language, rate: number, signal?: AbortSignal) => request<SpeechAudio>('POST', '/speech', { text, language, rate }, token, signal),
@@ -69,6 +78,8 @@ export function createApi(token: string) {
       call('POST', `/decisions/${id}/acknowledge`, { version }),
     withdraw: (id: string, reason: string) => call('POST', `/decisions/${id}/withdraw`, { reason }),
     addMember: (body: AddMemberBody) => call('POST', '/members', body),
+    deleteGroup: () => call('DELETE', '/group'),
+    updateProfile: (body: { name?: string; language?: Language }) => call('PATCH', '/profile', body),
     updateMe: (body: UpdateMeBody) => call('PATCH', '/me', body),
     readNotification: (id: string) => call('POST', `/notifications/${id}/read`, {}),
     answerCall: (id: string) => call('POST', `/calls/${id}/answer`, {}),

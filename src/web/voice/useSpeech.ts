@@ -108,8 +108,7 @@ export function useSpeech(): Speech {
     clearCloud()
     activeStop = stop
     setError(undefined)
-    const queue = parts.filter((part) => part.text.trim()).map((part) => part.language === 'en' ? part : { text: 'An English translation is not available for this detail.', language: 'en' as const })
-    if (parts.some((part) => part.language !== 'en')) setError('englishTranslationMissing')
+    const queue = parts.filter((part) => part.text.trim())
     const finish = (failure?: SpeechError) => {
       if (token !== tokenRef.current) return
       utteranceRef.current = null

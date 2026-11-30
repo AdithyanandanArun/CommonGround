@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { encodeWav } from '../web/voice/wav'
-import { splitRecording, synthesizeWithSarvam, transcribeWithSarvam } from './sarvam'
+import { splitRecording, synthesizeWithSarvam, transcribeWithSarvam, translateWithSarvam, sarvamJson } from './sarvam'
 const wav = (seconds = 1) => Buffer.from(encodeWav(new Float32Array(seconds * 16000), 16000))
 
 describe('Sarvam transcription', () => {
@@ -11,13 +11,13 @@ describe('Sarvam transcription', () => {
       expect(String(url)).toBe('https://api.sarvam.ai/speech-to-text')
       expect(init?.headers).toEqual({ 'api-subscription-key': 'team-key' })
       const form = init?.body as FormData
-      expect(form.get('language_code')).toBe(locale)
+      expect(form.get('language_code')).toBe('unknown')
       expect(form.get('model')).toBe('saaras:v4')
       expect(form.get('mode')).toBe('transcribe')
       expect(Buffer.from(await (form.get('file') as Blob).arrayBuffer())).toEqual(input)
-      return new Response(JSON.stringify({ transcript: ' hello ' }))
+      return new Response(JSON.stringify({ transcript: ' hello ', language_code: locale }))
     }
-    await expect(transcribeWithSarvam({ audio: input, language, apiKey: 'team-key', fetchImpl: actualFetch })).resolves.toEqual({ text: 'hello' })
+    await expect(transcribeWithSarvam({ audio: input, language, apiKey: 'team-key', fetchImpl: actualFetch })).resolves.toEqual({ text: 'hello', language })
   })
 
   it('splits longer notes into valid sub-30-second WAVs, preserving all samples', async () => {
@@ -64,5 +64,25 @@ describe('Sarvam spoken audio', () => {
     await expect(synthesizeWithSarvam({ ...input, text: 'x'.repeat(2001) })).rejects.toThrow('Invalid speech')
     await expect(synthesizeWithSarvam({ ...input, rate: 99 })).rejects.toThrow('Invalid speech')
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('Sarvam language delivery and reasoning', () => {
+  it.each(['en', 'ml', 'hi', 'ta'] as const)('translates into %s before speech generation', async (to) => {
+    const from = to === 'en' ? 'ml' : 'en'
+    const fetchImpl: typeof fetch = async (url, init) => {
+      expect(String(url)).toBe('https://api.sarvam.ai/translate')
+      expect(JSON.parse(String(init?.body))).toMatchObject({ source_language_code: `${from}-IN`, target_language_code: `${to}-IN`, model: 'sarvam-translate:v1' })
+      return new Response(JSON.stringify({ translated_text: 'translated message' }))
+    }
+    expect(await translateWithSarvam({ apiKey: 'key', text: 'original', from, to, fetchImpl })).toBe('translated message')
+  })
+  it('uses schema-constrained reasoning and rejects malformed responses', async () => {
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      expect(JSON.parse(String(init?.body)).response_format.type).toBe('json_schema')
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"text":"Summary"}' } }] }))
+    }
+    expect(await sarvamJson({ apiKey: 'key', fetchImpl }, 'Summarize', {}, { type: 'object' })).toEqual({ text: 'Summary' })
+    await expect(sarvamJson({ apiKey: 'key', fetchImpl: async () => new Response('{}') }, '', {}, {})).rejects.toThrow('invalid response')
   })
 })

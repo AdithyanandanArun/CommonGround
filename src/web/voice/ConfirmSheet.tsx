@@ -24,6 +24,7 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
   const { state, api, t, run, busy } = useGroup()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const [manual, setManual] = useState(false)
   const [text, setText] = useState(draft.suggestion.text)
   const [kind, setKind] = useState<IntentKind>(draft.suggestion.kind)
   const [affectedIds, setAffectedIds] = useState<string[]>(draft.suggestion.affectedMemberIds)
@@ -36,8 +37,8 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
   const reopened = openDecisions.filter((decision) => decision.status === 'reopened')
   const replaces = showsDependencies && reopened.length > 0
   const replacing = replaces && reopened.some((decision) => decision.id === targetId)
-  const targets = needsTarget ? openDecisions : reopened
-  const canConfirm = text.trim().length > 0 && (!needsTarget || targets.some((decision) => decision.id === targetId)) && !busy
+  const targets = needsTarget ? openDecisions.filter((decision) => kind !== 'agree' || (decision.status === 'open' || decision.status === 'reopened') && decision.versions.at(-1)?.eligibleMemberIds.includes(state.me.id)) : reopened
+  const canConfirm = text.trim().length > 0 && (!manual || !needsTarget || targets.some((decision) => decision.id === targetId)) && !busy
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -59,7 +60,7 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
 
   async function confirm() {
     if (!canConfirm) return
-    const ok = await run(() =>
+    const ok = await run(() => !manual ? api.sendAutomatically(draft.message.id, text.trim()) :
       api.confirm(draft.message.id, {
         kind,
         text: text.trim(),
@@ -104,6 +105,10 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
           onChange={(event) => setText(event.target.value)}
         />
 
+        <p className="voice-note">Review your words and send. The conversation context determines plans, changes and replies automatically.</p>
+        <details className="interpretation-options"><summary>Adjust interpretation (optional)</summary>
+        <label className="voice-check"><input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />Use manual controls</label>
+        {manual && <>
         <select
           className="voice-field"
           aria-label={t('messageKind')}
@@ -133,6 +138,7 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
                 </option>
               ))}
             </select>
+            {needsTarget && targets.length === 0 && <p className="voice-note">There are no eligible plans for this response. Send normally to let the app handle it as conversation, or choose a different message type.</p>}
           </label>
         )}
 
@@ -166,12 +172,14 @@ export function ConfirmSheet({ draft, onDone }: { draft: DraftResult; onDone: ()
           </fieldset>
         )}
 
+        </>}
+        </details>
         <div className="voice-actions">
           <button type="button" className="voice-button" disabled={busy} onClick={() => void discard()}>
             {t('discard')}
           </button>
           <button type="submit" className="voice-button voice-primary" disabled={!canConfirm}>
-            {t('confirm')}
+            {t(manual ? 'confirm' : 'send')}
           </button>
         </div>
       </form>

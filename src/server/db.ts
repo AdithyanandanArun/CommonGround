@@ -22,6 +22,10 @@ create index if not exists members_group on members(group_id);
 create table if not exists sessions (
   token_hash text primary key, member_id text not null references members(id) on delete cascade
 );
+create table if not exists read_receipts (
+  member_id text primary key references members(id) on delete cascade,
+  message_rowid integer not null default 0
+);
 create table if not exists messages (
   id text primary key, group_id text not null references groups(id) on delete cascade,
   member_id text not null, status text not null, kind text not null, language text not null,
@@ -77,6 +81,13 @@ export function openDatabase(path: string): DatabaseSync {
     db.exec('alter table members add column profile_id text')
     db.exec('update members set profile_id = id where profile_id is null')
   }
+  const groupColumns = db.prepare('pragma table_info(groups)').all() as { name: string }[]
+  if (!groupColumns.some((column) => column.name === 'creator_member_id')) {
+    db.exec('alter table groups add column creator_member_id text')
+    db.exec(`update groups set creator_member_id = (select id from members where group_id = groups.id and is_admin = 1 order by created_at, rowid limit 1)`)
+  }
+  const accountColumns = db.prepare('pragma table_info(accounts)').all() as { name: string }[]
+  if (!accountColumns.some((column) => column.name === 'language')) db.exec("alter table accounts add column language text not null default 'en'")
   db.exec('create index if not exists members_profile on members(profile_id)')
   db.exec('create table if not exists schema_migrations (id text primary key)')
   if (!db.prepare('select id from schema_migrations where id = ?').get('english_member_preferences_v1')) {

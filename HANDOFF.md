@@ -5,11 +5,11 @@ Updated 30 November 2026. This is the Scaler × Wispr Flow hackathon prototype, 
 ## Current product decisions
 
 - Keep the black and electric-blue conversation layout derived from the supplied design. The standalone group-icon picker was rolled back at the user's request; its source and unused styles were removed.
-- Every demo member and the current interface use English. Multilingual adapters and dictionaries are retained for future use.
+- Demo members default to English. Signup and general settings now support English, Hindi, Tamil and Malayalam; this supersedes the earlier English-only user preference.
 - Use one team-owned Sarvam key on the server. Ordinary users never enter API keys.
-- Anthropic is optional and postponed. Interpretation currently relies on deterministic keyword rules; prepared demo translations work without an LLM.
+- Sarvam now supplies speech recognition, translation, contextual interpretation and summaries from the team-owned server key. Anthropic remains optional. Rules and curated phrases are fallbacks when model services are unavailable.
 - Real calling is deferred. The existing simulated phone remains available for demonstrating acknowledgement and objections.
-- AI interpretation is a suggestion. The speaker confirms it, and the deterministic engine controls agreement and revision.
+- The speaker reviews their words and sends normally. The server infers the contribution from current messages and plans; manual interpretation controls are optional. The deterministic engine still enforces membership, agreement and revision.
 
 ## Run and configure
 
@@ -39,7 +39,7 @@ The session's local preview uses port 3102 and `/tmp/common-ground-sarvam-data`;
 
 ## Core demo
 
-1. Choose Try the demo family. Switch profiles using the person menu; all four profiles now use English.
+1. Log in or create a local account, then choose Try the demo family from the empty-group screen. Switch profiles using the person menu; all four profiles now use English.
 2. As Arjun, tap the mic, say “I can't bring the car”, then tap Stop. With Sarvam configured, this opens an editable transcript and interpretation sheet.
 3. Confirm. Transport and pickup reopen; the appointment stays agreed. Reopened cards label the old arrangement and show why it changed.
 4. As Meera, propose “Let's book a taxi for Monday”, confirm the affected members and that it replaces transport. Agree as Arjun and Ravi.
@@ -64,7 +64,7 @@ For a quick no-key demo, select the prepared text phrases instead of recording. 
 | Recording, local preview, playback and cancellation | `src/web/voice/` |
 | Current narrative, missed-update selection and visit snapshots | `src/web/lib/plan.ts`, `planNarrative.ts`, `visits.ts` |
 
-Sarvam uses `saaras:v4` for original-language transcription and `bulbul:v3` with `ishita` for English output. The adapter retains per-language voice mapping for future use. Original recordings remain intact; long WAVs are split into 25-second requests for transcription. Speech requests require a group session, validate input, have rate/concurrency limits, and cache audio per group/text/language/speed for one hour with bounded memory. Cancelled requests do not continue playback.
+Sarvam uses `saaras:v4` for original-language transcription and `bulbul:v3` with `ishita` for English output. Playback uses the selected/source language and the adapter’s per-language voice mapping. Original recordings remain intact; long WAVs are split into 25-second requests for transcription. Speech requests require a group session, validate input, have rate/concurrency limits, and cache audio per group/text/language/speed for one hour with bounded memory. Cancelled requests do not continue playback.
 
 Visit snapshots include decision version/status/effective agreement and posted message IDs. Blur, hidden tabs and group switches preserve the last active snapshot; background WebSocket updates must never mark unseen changes as read. Return narration filters unchanged plans, old constraints, superseded versions and repeated votes. First visits may hear the current plan. Explicit full-plan playback is separate.
 
@@ -72,7 +72,7 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 
 ## Verification
 
-- 152 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
+- 168 automated tests cover the engine, server, adapters, recording encoding, profile continuity, English migration, current-plan narrative and missed-update selection.
 - Type checking and production builds pass.
 - Sarvam English TTS and transcription were verified live using a short synthetic clip. Real microphone quality and accents require human testing.
 - Browser checks cover mic-to-confirmation and generated playback using mocked speech responses; selective reopening, replacement narration, inactive-tab snapshots, silence on unchanged return and explicit full-plan playback also pass.
@@ -81,17 +81,45 @@ Group memberships have stable profile IDs. Creating or joining from an existing 
 
 ## Local accounts and navigation (30 November)
 
-- New browsers open login/signup. Accounts persist in the server database and restore group memberships after login; creating an account from an existing profile links its groups using its current group token.
+- Browsers without a signed-in account open login, including browsers with legacy saved profiles. Accounts persist in the server database and restore group memberships after login; creating an account from an existing profile links its groups using its current group token.
 - Group creation immediately opens an invite dialog with copyable link and code. Invite is also available below the group header, and Members retains invite details.
-- Conversation, Decisions, Phone and Members sit below the group header. Settings is at the bottom of the sidebar; Connections has been removed from Settings.
+- Conversation, Decisions, Phone and Members sit below the group header. General settings is at the bottom of the sidebar; the header information button opens Group settings. Connections is removed.
 - The user card opens a dropdown listing profiles already saved on this browser for local testing. It can switch to another profile's membership in the same group, or that profile's most recently saved group. Log out / add another tester opens authentication for another account.
 - This testing dropdown deliberately retains previously saved group tokens on this device. Logout revokes the account token but does not erase the browser's testing profiles. Remove the testing switcher, clear/revoke group sessions on logout, and replace local identity with Firebase or another production provider before public use. Local accounts have no email delivery or recovery.
 - Account endpoints live in `src/server/auth.ts` and `/api/auth/*`; account-owned create/join is `/api/account/groups`. Group APIs remain compatible with existing prototype sessions. The UI auth boundary lives in `AuthScreen.tsx`, with persisted account state in `lib/auth.ts`.
 
+## Test 2 changes (30 November)
+
+- Pre-change checkpoint pushed as `c4f5544` (`feat: add local accounts, group invites, and header navigation`).
+- General settings updates name and preferred language across all memberships and the local account. Group settings contains optional phone/call consent and creator-only deletion; the header information button opens it instead of the decisions drawer.
+- Signup language is persisted in accounts, defaults to new memberships, and is editable later. English, Hindi, Tamil and Malayalam are available. The old forced-English session mapping and playback filter are removed. This enables existing translation/voice paths; it does not make rules-based interpretation or arbitrary translation fully general.
+- Group creation and joining both offer optional, unchecked call consent. Phone and consent are group-specific and never copied automatically to a new group. Real calling remains deferred.
+- Groups persist their creator member ID, inferred from the earliest admin for legacy groups. Deletion checks this ID server-side even if another member is admin. The creator types the group name before deleting. Data, invite, memberships and recordings are removed; connected clients close their group sessions. Other groups and the account remain intact.
+- Login restores existing memberships directly; create/join/demo entry appears when no memberships remain. Saved testing profiles cannot bypass opening login without an account. Selecting demo or switching profiles explicitly enters the existing local testing flow.
+- Regression coverage includes preferred-language persistence across groups/login, group-specific join consent, and deletion authorization including rejection for a non-creator admin. Browser tests cover signup choices, both settings screens, consent on join, deletion, login routing and narrow layouts.
+
+## Test 3 changes (30 November)
+
+- STT sends `language_code=unknown`, retaining the detected source language independently of the listener preference. Typed native-script text is also detected. Original recordings remain available separately.
+- Arbitrary posted text is translated into the other supported languages with `sarvam-translate:v1`; results are cached in SQLite and pushed to group members. The most recent untranslated messages backfill on opening a group. Missing translations stay explicit and never silently play the source text as though translated.
+- Sarvam `sarvam-105b` interprets messages using recent conversation and current plans. Normal send only asks users to review their words; manual kind, target, affected-member and dependency controls sit inside optional advanced settings. Edited text is interpreted again at send time. Ambiguous agreement posts as conversation instead of casting an arbitrary vote. Version changes during inference reject stale actions.
+- Conversation summaries now cover ordinary chat as well as decisions. They refresh after posted changes, respect the absence snapshot, and remain silent on unchanged returns. Summaries are generated in English, checked against their evidence, then translated for delivery. Invalid, unsupported or unavailable generation falls back to grounded plan text and short attributed excerpts, explicitly labelled Basic recap. A model checking another model is not a guarantee of correctness; review real conversations.
+- Decisions render in the central workspace; the old right sidebar is removed from the screen. Group rows show numeric unread-message badges rather than decision counts.
+- Read positions are stored per membership in SQLite. Opening the active conversation marks only the latest rendered posted message read; own messages and drafts never count as unread. Other-group counts poll every five seconds. Read status means opened messages, not proof of listening or agreement.
+- Phone shows every member's unread/online state and pending plan acknowledgements. Call (demo) requires explicit group call consent, a phone number and a confirmed plan needing acknowledgement. Manual calls are always simulated; no real outbound integration was enabled.
+- Live synthetic verification: Malayalam audio submitted by an English-profile member was detected as Malayalam; English/Hindi/Tamil translations and playable TTS in all four languages passed. Generated summaries were also exercised live; poor or unsupported outputs triggered the fallback. Human accents, mixed-language notes and summary quality still need team testing.
+- Browser checks cover all four saved preferences, central Decisions, member readiness, normal send without decision controls, summaries after conversation, unread badges/read clearing and 360/390px layouts.
+- Use http://localhost:3102 for the primary preview. Older 3100/3101 instances are updated to the same build with their original data directories so they cannot serve the English-only predecessor.
+
+## Recap layout follow-up
+
+- Current-plan details now live in the central Decisions panel (`panels/DecisionsPanel.tsx`). They always show the full current state, independently of the missed-update recap.
+- Playback speed and browser fallback voice preferences now live under General settings (`components/PlaybackSettings.tsx`). Changes apply immediately and persist in this browser across groups. The conversation recap retains summary/play/stop controls.
+
 ## Remaining work and limits
 
 - Test real microphone recordings and spoken output on the team's actual phones and browsers. Autoplay can be blocked; keep Listen available.
-- The rule interpreter and curated narrative templates cover the demo well but are not general semantic understanding. Unknown short contributions are conservatively attributed/quoted; long text stays in details.
+- The model-based interpreter and summary verifier are probabilistic. Rule interpretation and curated narratives remain bounded fallbacks; they are not general semantic understanding. Unknown short contributions are conservatively attributed/quoted; long text stays in details.
 - Visit history is local to this browser, not synced across devices. Local signup/login is implemented; email verification, account recovery and production identity integration are not.
 - Legacy group integration settings remain in SQLite for compatibility and tests. The ordinary UI no longer edits keys; team keys belong in server environment configuration.
 - Confirm the organiser's Wispr requirement, evaluation criteria, handwritten-code rules and submission deadline in the official dashboard. Sarvam integration alone does not establish compliance with the Wispr requirement.

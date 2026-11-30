@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
-import { Bell, LogOut, MessagesSquare, Settings, Users, Vote, Phone, Menu, X, Search, Plus, Info, Check, Activity } from 'lucide-react'
+import { Bell, LogOut, MessagesSquare, Settings, Users, Vote, Phone, Menu, X, Search, Plus, Info } from 'lucide-react'
 import type { Session } from '../../shared/api'
 import { Home } from './Home'
 import { readVisit, saveVisit } from '../lib/visits'
@@ -7,20 +7,21 @@ import { Composer } from '../voice/Composer'
 import { NotificationsPanel } from '../panels/NotificationsPanel'
 import { PhonePanel } from '../panels/PhonePanel'
 import { MembersPanel } from '../panels/MembersPanel'
+import { GroupSettingsPanel } from '../panels/GroupSettingsPanel'
+import { readAccount, saveAccount } from '../lib/auth'
+import { getSessions, saveSessions, removeGroupSessions } from '../lib/sessions'
 import { SettingsPanel } from '../panels/SettingsPanel'
-import { languageNames, translator } from '../i18n'
+import { translator } from '../i18n'
 import { GroupContext } from '../lib/context'
 import { removeSession } from '../lib/sessions'
 import { useGroupState } from '../lib/useGroupState'
-import { DecisionList } from '../components/DecisionList'
+import { DecisionsPanel } from '../panels/DecisionsPanel'
 import { ListenLatest } from '../components/ListenLatest'
-import { isPlanConfirmed } from '../lib/planNarrative'
-import { localizedDecision } from '../lib/text'
 import { MessageList } from '../components/MessageList'
 import { InviteDialog } from '../components/InviteDialog'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
 
-type Tab = 'conversation' | 'decisions' | 'phone' | 'members' | 'settings'
+type Tab = 'conversation' | 'decisions' | 'phone' | 'members' | 'settings' | 'group-settings'
 type Props = { session: Session; sessions: Session[]; onSelectSession: (session: Session) => void; onLeave: () => void; onLogin: () => void; onLogout: () => void; onSessionsChange: (sessions: Session[], token?: string | null) => void }
 
 export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLogin, onLogout, onSessionsChange }: Props) {
@@ -31,10 +32,9 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
   const [busy, setBusy] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
-  const detailsRef = useRef<HTMLElement>(null)
-  const [wideScreen, setWideScreen] = useState(() => window.matchMedia('(min-width: 1251px)').matches)
   const [compactScreen, setCompactScreen] = useState(() => window.matchMedia('(max-width: 760px)').matches)
-  const [detailsOpen, setDetailsOpen] = useState(() => window.matchMedia('(min-width: 1251px)').matches)
+  const translationAttempt = useRef('')
+  const [inbox, setInbox] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
   const [homeMode, setHomeMode] = useState<'create' | 'join' | null>(null)
   const [previousVisit, setPreviousVisit] = useState(() => readVisit(session))
@@ -114,24 +114,32 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
   }, [group.state, group.api, group.refresh, group.setError, session, busy, previousVisit, recapEntry, active])
 
   useEffect(() => {
+    if (!group.state) return
+    const me = group.state.me
+    const next = getSessions().map((item) => (item.profileId ?? item.memberId) === (session.profileId ?? session.memberId) ? { ...item, name: me.name, language: me.language } : item)
+    saveSessions(next)
+    const account = readAccount()
+    if (account && account.account.id === session.profileId) saveAccount({ ...account, account: { ...account.account, name: me.name, language: me.language } })
+    onSessionsChange(next, session.token)
+  }, [group.state?.me.name, group.state?.me.language])
+
+  useEffect(() => {
     if (group.invalid) onLeave()
   }, [group.invalid, onLeave])
 
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 1251px)')
     const mobile = window.matchMedia('(max-width: 760px)')
-    const update = () => { setCompactScreen(mobile.matches); setWideScreen(media.matches); setDetailsOpen(media.matches) }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setSidebarOpen(false); setDetailsOpen(false) } }
-    media.addEventListener('change', update)
+    const update = () => setCompactScreen(mobile.matches)
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setSidebarOpen(false) } }
     mobile.addEventListener('change', update)
     window.addEventListener('keydown', escape)
-    return () => { media.removeEventListener('change', update); mobile.removeEventListener('change', update); window.removeEventListener('keydown', escape) }
+    return () => { mobile.removeEventListener('change', update); window.removeEventListener('keydown', escape) }
   }, [])
 
-  const activeDrawer = compactScreen && sidebarOpen ? 'sidebar' : !wideScreen && detailsOpen ? 'details' : null
+  const activeDrawer = compactScreen && sidebarOpen
   useEffect(() => {
     if (!activeDrawer) return
-    const drawer = activeDrawer === 'sidebar' ? sidebarRef.current : detailsRef.current
+    const drawer = sidebarRef.current
     if (!drawer) return
     const previous = document.activeElement as HTMLElement | null
     const controls = () => [...drawer.querySelectorAll<HTMLElement>('button:not(:disabled), select, input, textarea, summary, [tabindex="0"]')].filter((element) => element.getClientRects().length > 0 && !element.closest('[inert]'))
@@ -148,6 +156,28 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     document.addEventListener('keydown', trap)
     return () => { document.removeEventListener('keydown', trap); if (previous?.isConnected) previous.focus() }
   }, [activeDrawer])
+
+  useEffect(() => {
+    let current = true
+    const update = () => { void group.api.inbox().then(({ groups }) => { if (current) setInbox(Object.fromEntries(groups.map((entry) => [entry.groupId, entry.unreadCount]))) }).catch(() => undefined) }
+    update()
+    const timer = setInterval(update, 5000)
+    window.addEventListener('focus', update)
+    return () => { current = false; clearInterval(timer); window.removeEventListener('focus', update) }
+  }, [group.api, group.state?.messages.length])
+  const untranslatedIds = group.state?.messages.filter((message) => message.status === 'posted' && message.language !== group.state?.me.language && !message.translations[group.state!.me.language]).slice(-20).map((message) => message.id).join(',') ?? ''
+  useEffect(() => {
+    const signature = `${group.state?.me.language}:${untranslatedIds}`
+    if (!untranslatedIds || translationAttempt.current === signature) return
+    translationAttempt.current = signature
+    void group.api.refreshTranslations().catch(() => undefined)
+  }, [untranslatedIds, group.state?.me.language, group.api])
+  const lastPostedId = group.state?.messages.filter((message) => message.status === 'posted').at(-1)?.id
+  useEffect(() => {
+    if (!active || homeMode || notificationsOpen || tab !== 'conversation' || !lastPostedId) return
+    const timer = setTimeout(() => { void group.api.markRead(lastPostedId).then(() => setInbox((current) => ({ ...current, [session.groupId]: 0 }))).catch(() => undefined) }, 700)
+    return () => clearTimeout(timer)
+  }, [active, homeMode, notificationsOpen, tab, lastPostedId, group.api, session.groupId])
 
   if (group.invalid) {
     return null
@@ -169,50 +199,37 @@ export function GroupScreen({ session, sessions, onSelectSession, onLeave, onLog
     for (const item of sessions) if (item.groupId === session.groupId) removeSession(item.token)
     onLeave()
   }
-  const panel = tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'settings' ? <><SettingsPanel /><button className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button></> : null
+  const panel = tab === 'decisions' ? <DecisionsPanel /> : tab === 'phone' ? <PhonePanel /> : tab === 'members' ? <MembersPanel /> : tab === 'group-settings' ? <><GroupSettingsPanel onDeleted={() => { removeGroupSessions(session.groupId); onLeave() }} /><button className="button button-warn leave-button" onClick={leave}><LogOut aria-hidden="true" />{t('leave')}</button></> : tab === 'settings' ? <SettingsPanel /> : null
 
   const initials = (name: string) => name.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const groups = [...new Map(sessions.filter((item) => (item.profileId ?? item.memberId) === (session.profileId ?? session.memberId)).map((item) => [item.groupId, item.groupId === session.groupId ? session : item])).values()]
   const visibleGroups = groups.filter((item) => item.groupName.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
-  const activeDecisions = state.decisions.filter((item) => item.status !== 'withdrawn')
-  const attention = activeDecisions.filter((item) => item.status !== 'agreed')
-  const latest = [...activeDecisions].reverse().find((item) => isPlanConfirmed(state, item))
-  const latestVersion = latest?.versions.at(-1)
-  const heard = latestVersion?.acknowledgements.length ?? 0
-  const eligible = latestVersion?.eligibleMemberIds.length ?? 0
   const openTab = (next: Tab) => { setTab(next); setNotificationsOpen(false); setSidebarOpen(false) }
 
   return <GroupContext.Provider value={context}>
     <div className="app-shell">
       {showInvite && <InviteDialog name={state.group.name} code={state.group.inviteCode} onClose={() => { setShowInvite(false); sessionStorage.removeItem('common-ground.invite-after-create') }} />}
       <div className="orb orb-one" /><div className="orb orb-two" />
-      <div className={`messenger ${detailsOpen ? 'show-details' : 'hide-details'}`}>
-        <aside ref={sidebarRef} className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`} aria-label={t('conversation')} inert={compactScreen && !sidebarOpen || activeDrawer === 'details'}>
+      <div className="messenger hide-details">
+        <aside ref={sidebarRef} className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`} aria-label={t('conversation')} inert={compactScreen && !sidebarOpen}>
           <div className="brand-row"><div className="brand-mark"><span /><span /><span /></div><span className="brand-name">common ground</span><button className="icon-button mobile-only" aria-label={t('back')} onClick={() => setSidebarOpen(false)}><X /></button></div>
           <PersonaSwitcher sessions={sessions} onSelect={onSelectSession} onLogin={onLogin} onLogout={onLogout} />
           <label className="search-box"><Search size={18} /><input aria-label={t('searchConversations')} placeholder={t('searchConversations')} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           <div className="section-title"><span>{t('conversation')}</span><button onClick={() => setHomeMode('create')} aria-label={t('createGroup')}><Plus /></button></div>
-          <div className="chat-list">{visibleGroups.map((item) => <button key={item.groupId} className={`chat-item ${item.groupId === session.groupId ? 'active' : ''}`} onClick={() => { if (item.groupId !== session.groupId) onSelectSession(item); openTab('conversation') }}><span className="avatar avatar-blue">{initials(item.groupName)}</span><span className="chat-copy"><span className="chat-top"><strong>{item.groupName}</strong></span><span className="chat-bottom"><span>{item.groupId === session.groupId ? `${activeDecisions.length} ${t('decisions')}` : item.name}</span>{item.groupId === session.groupId && attention.length > 0 && <b>{attention.length}</b>}</span></span></button>)}{visibleGroups.length === 0 && <p className="sidebar-empty">{t('noMatchingGroups')}</p>}</div>
+          <div className="chat-list">{visibleGroups.map((item) => <button key={item.groupId} className={`chat-item ${item.groupId === session.groupId ? 'active' : ''}`} onClick={() => { if (item.groupId !== session.groupId) onSelectSession(item); openTab('conversation') }}><span className="avatar avatar-blue">{initials(item.groupName)}</span><span className="chat-copy"><span className="chat-top"><strong>{item.groupName}</strong></span></span>{(inbox[item.groupId] ?? 0) > 0 && <b className="group-unread" aria-label={`${inbox[item.groupId]} unread messages`}>{inbox[item.groupId]! > 99 ? '99+' : inbox[item.groupId]}</b>}</button>)}{visibleGroups.length === 0 && <p className="sidebar-empty">{t('noMatchingGroups')}</p>}</div>
 
           <div className="sidebar-bottom"><button onClick={() => openTab('settings')}><Settings />{t('settings')}</button><button onClick={() => { setNotificationsOpen(true); setSidebarOpen(false) }}><Bell />{t('notifications')}{unread > 0 && <b className="notification-count">{unread}</b>}</button><button onClick={() => setHomeMode('join')}><Plus />{t('joinGroup')}</button></div>
         </aside>
         {sidebarOpen && <button className="sidebar-scrim" tabIndex={-1} onClick={() => setSidebarOpen(false)} aria-label={t('back')} />}
         <main className="chat-panel" inert={Boolean(activeDrawer)}>
-          <header className="chat-header"><button className="icon-button mobile-only" aria-label={t('conversation')} onClick={() => setSidebarOpen(true)}><Menu /></button><span className="avatar avatar-blue">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} onClick={() => setNotificationsOpen((open) => !open)}><Bell />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button className="icon-button" title={t('phone')} aria-label={t('phone')} onClick={() => openTab('phone')}><Phone /></button><button className="icon-button" title={t('decisions')} aria-label={t('decisions')} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><Info /></button></div></header>
-          <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => { openTab(id); if (id === 'decisions') setDetailsOpen(true) }}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label="Invite members" title="Invite members" onClick={() => setShowInvite(true)}><Plus size={18} /><span>Invite</span></button></nav>
+          <header className="chat-header"><button className="icon-button mobile-only" aria-label={t('conversation')} onClick={() => setSidebarOpen(true)}><Menu /></button><span className="avatar avatar-blue">{initials(state.group.name)}</span><div className="group-heading"><h1>{state.group.name}</h1><span>{state.members.length} {t('members')} · {state.members.filter((member) => member.online).length} {t('online')}</span></div><div className="header-actions"><button className={`icon-button ${notificationsOpen ? 'selected' : ''}`} title={t('notifications')} aria-label={t('notifications')} onClick={() => setNotificationsOpen((open) => !open)}><Bell />{unread > 0 && <b className="header-badge">{unread}</b>}</button><button className="icon-button" title={t('phone')} aria-label={t('phone')} onClick={() => openTab('phone')}><Phone /></button><button className="icon-button" title="Group settings" aria-label="Group settings" aria-pressed={tab === 'group-settings'} onClick={() => openTab('group-settings')}><Info /></button></div></header>
+          <nav className="group-tabs" aria-label="Group navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id && !notificationsOpen ? 'active' : ''} aria-current={tab === id && !notificationsOpen ? 'page' : undefined} onClick={() => openTab(id)}><Icon size={18} /><span>{label}</span></button>)}<button className="invite-tab" aria-label="Invite members" title="Invite members" onClick={() => setShowInvite(true)}><Plus size={18} /><span>Invite</span></button></nav>
           {group.reconnecting && <div className="reconnect-banner" role="status">{t('reconnecting')}</div>}
           {group.error && <div className="alert-banner app-alert" role="alert">{group.error}</div>}
           {notificationsOpen ? <section className="workspace-panel"><NotificationsPanel /></section> : panel ? <section className="workspace-panel">{panel}</section> : <><ListenLatest /><MessageList /><Composer /></>}
 
         </main>
-        {detailsOpen && <button className="details-scrim" tabIndex={-1} aria-label={t('back')} onClick={() => setDetailsOpen(false)} />}
-        <aside ref={detailsRef} className={`details-panel ${detailsOpen ? 'details-open' : ''}`} aria-label={t('decisions')} inert={!detailsOpen}>
-          <div className="details-head"><div><small>{t('sharedUnderstanding')}</small><h2>{t('commonDecisions')}</h2></div><button className="icon-button details-close" aria-label={t('back')} onClick={() => setDetailsOpen(false)}><X /></button></div>
-          <div className="detail-scroll"><section className="decision-overview"><div className="overview-top"><Activity /><h3>{t('thePlan')}</h3></div><p>{state.group.name}</p><div className="decision-stats"><div><strong>{activeDecisions.length}</strong><span>{t('decisions')}</span></div><div className="attention-stat"><strong>{attention.length}</strong><span>{t('needsAttention')}</span></div><div><strong>{heard}/{eligible}</strong><span>{t('heardBy')}</span></div></div></section>
-            <div className="panel-section-heading"><span>{t('thePlan')}</span><span>{activeDecisions.length} {t('decisions')}</span></div><DecisionList />
-          </div>
-          {latest && latestVersion && latest.unacknowledged.includes(state.me.id) && <div className="details-footer"><button disabled={busy} onClick={() => void context.run(() => group.api.acknowledge(latest.id, latestVersion.number))}><Check />{t('acknowledge')}</button><p>{localizedDecision(latest, state.me.language).text}</p></div>}
-        </aside>
+
       </div>
     </div>
   </GroupContext.Provider>

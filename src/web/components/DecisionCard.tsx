@@ -39,7 +39,7 @@ export function DecisionCard({ decision }: Props) {
     <p className={`decision-text ${previousArrangement ? 'superseded-text' : ''}`} lang={language}>{text}</p>
     {previousArrangement && version?.reason && <p className="decision-change-note"><strong>{t('kindChange')}:</strong> {reasonText(version.reason)}</p>}
     {!translated && <span className="untranslated-tag">{t('untranslated')}</span>}
-    {text && !previousArrangement && <div className="message-actions"><ListenButton text={decision.status === 'agreed' ? text : `${t('notDecidedYet')}. ${text}`} language={language} /></div>}
+    {text && translated && !previousArrangement && <div className="message-actions"><ListenButton text={decision.status === 'agreed' ? text : `${t('notDecidedYet')}. ${text}`} language={language} /></div>}
     <div className="vote-summary" aria-label={`${agreed.length} ${t('agreeCount')}, ${objected.length} ${t('objectCount')}, ${silent.length} ${t('silentCount')}`}>
       <VoterGroup label={t('agreeCount')} ids={agreed.map((vote) => vote.memberId)} memberName={memberName} />
       <VoterGroup label={t('objectCount')} ids={objected.map((vote) => vote.memberId)} memberName={memberName} />

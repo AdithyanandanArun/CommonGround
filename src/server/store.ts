@@ -11,7 +11,7 @@ import type {
   Translations,
 } from '../shared/api'
 
-export type GroupRow = { id: string; name: string; inviteCode: string; isDemo: boolean }
+export type GroupRow = { id: string; name: string; inviteCode: string; isDemo: boolean; creatorMemberId?: string }
 
 export type MemberRow = {
   id: string
@@ -69,6 +69,7 @@ export function createStore(db: DatabaseSync) {
     name: row.name,
     inviteCode: row.invite_code,
     isDemo: Boolean(row.is_demo),
+    creatorMemberId: row.creator_member_id ?? undefined,
   })
 
   const toMember = (row: Row): MemberRow => ({
@@ -130,7 +131,7 @@ export function createStore(db: DatabaseSync) {
         isDemo,
       }
       run(
-        'insert into groups values (?, ?, ?, ?, ?)',
+        'insert into groups (id, name, invite_code, is_demo, created_at) values (?, ?, ?, ?, ?)',
         group.id,
         name,
         group.inviteCode,
@@ -155,12 +156,22 @@ export function createStore(db: DatabaseSync) {
         (row) => row.id as string,
       ),
 
+    unreadCount: (memberId: string, groupId: string) => Number(get(`select count(*) as count from messages where group_id = ? and status = 'posted' and member_id != ? and rowid > coalesce((select message_rowid from read_receipts where member_id = ?), 0)`, groupId, memberId, memberId)?.count ?? 0),
+    markRead(memberId: string, groupId: string, messageId: string) {
+      const message = get("select rowid as position from messages where id = ? and group_id = ? and status = 'posted'", messageId, groupId)
+      if (!message) return false
+      run('insert into read_receipts values (?, ?) on conflict(member_id) do update set message_rowid = max(message_rowid, excluded.message_rowid)', memberId, message.position)
+      return true
+    },
     audioIds: (groupId: string) =>
       all('select id from messages where group_id = ? and has_audio = 1', groupId).map(
         (row) => row.id as string,
       ),
 
-    deleteGroup: (id: string) => run('delete from groups where id = ?', id),
+    deleteGroup: (id: string) => {
+      run('delete from events where group_id = ?', id)
+      return run('delete from groups where id = ?', id)
+    },
 
     createMember(member: Omit<MemberRow, 'id' | 'profileId'> & { profileId?: string }, at: string): MemberRow {
       const id = randomUUID()
@@ -176,6 +187,7 @@ export function createStore(db: DatabaseSync) {
         at,
         member.profileId ?? id,
       )
+      if (member.isAdmin) run('update groups set creator_member_id = ? where id = ? and creator_member_id is null', id, member.groupId)
       return { ...member, id, profileId: member.profileId ?? id }
     },
 

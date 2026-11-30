@@ -684,3 +684,14 @@ body, button, input, select, textarea { font-family: var(--font); }
   .group-tabs .invite-tab span { display: none; }
   .group-tabs .invite-tab { min-width: 32px; }
 }
+
+.group-unread { margin-left: auto; flex-shrink: 0; min-width: 24px; height: 24px; padding-inline: 6px; display: grid; place-items: center; border-radius: 20px; background: #168bfa; color: white; font-size: 12px; }
+.center-decisions { max-width: 960px; margin-inline: auto; }
+.center-decisions .decision-list { display: grid; gap: 18px; }
+.member-readiness-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.member-readiness-row > div { min-width: 0; }
+.member-readiness-row small { color: var(--muted); }
+.interpretation-options { padding: 10px 0; }
+.interpretation-options summary { cursor: pointer; color: #89bde3; }
+.interpretation-options .voice-field { margin-top: 12px; }
+@media (max-width: 480px) { .member-readiness-row { align-items: flex-start; flex-direction: column; } }

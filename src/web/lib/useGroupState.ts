@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { GroupState, Session } from '../../shared/api'
 import { ApiError, createApi } from './api'
-import { removeSession } from './sessions'
+import { removeGroupSessions } from './sessions'
 
 function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
@@ -22,7 +22,7 @@ export function useGroupState(session: Session) {
       return next
     } catch (reason) {
       if (isUnauthorized(reason)) {
-        removeSession(session.token)
+        removeGroupSessions(session.groupId)
         setInvalid(true)
       }
       throw reason
@@ -60,7 +60,7 @@ export function useGroupState(session: Session) {
       }
       socket.onclose = (event) => {
         if (event.code === 4401 && active) {
-          removeSession(session.token)
+          removeGroupSessions(session.groupId)
           setInvalid(true)
           return
         }
@@ -86,7 +86,7 @@ export function useGroupState(session: Session) {
       setLoading(false)
       setError(reason instanceof Error ? reason.message : String(reason))
       if (isUnauthorized(reason)) {
-        removeSession(session.token)
+        removeGroupSessions(session.groupId)
         setInvalid(true)
       } else scheduleReconnect()
     })
