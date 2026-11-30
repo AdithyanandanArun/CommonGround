@@ -6,6 +6,14 @@
 - [Pitch deck v2](Common_Ground_Pitch_Deck_v2.pdf): 13 pages, selectable text, clickable primary sources.
 - [Extracted deck text](deck-text.txt), for accessibility and review.
 
+## Upload order
+
+1. Upload **Common_Ground_Launch_v2.mp4** to YouTube as public or unlisted. Use the supplied thumbnail and copy the description, including music credits.
+2. Upload **Common_Ground_Pitch_Deck_v2.pdf** to the hackathon submission form.
+3. Supply the public GitHub URL and, optionally, https://common-ground-main.onrender.com/.
+
+There is exactly one MP4 and one PDF in this folder. The Python, JSON and text files are supporting sources; they are not additional video/deck versions. YouTube upload and the final hackathon submission have not been performed by the agent.
+
 ## Rebuild the deck
 
 Install `requirements.txt` in a Python virtual environment, then run `python submission/build_deck.py` from the repository root. The script uses system DejaVu Sans fonts and checks paragraph bounds during generation.

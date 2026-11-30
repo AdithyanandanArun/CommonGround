@@ -1,3 +1,5 @@
+> **Archived planning notes.** This is earlier design context, not the current feature or submission checklist. See [README.md](README.md), [HANDOFF.md](HANDOFF.md) and [Hackathon_rules.md](Hackathon_rules.md) for the current build, scope and submission status.
+
 \# Common Ground
 
 

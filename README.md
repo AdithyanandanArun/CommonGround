@@ -8,6 +8,16 @@ Common Ground is a voice-first coordination prototype for small groups: friends 
 
 Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. The hackathon preview is hosted on Render Free: **https://common-ground-main.onrender.com/**. Real outbound calling remains deferred.
 
+## Submission files
+
+The upload-ready files are in [submission/](submission/README.md):
+
+- [Demo video](submission/Common_Ground_Launch_v2.mp4) — 2 minutes 55 seconds, navy-blue and warm-white theme, full app captures and hosted preview link.
+- [Pitch deck](submission/Common_Ground_Pitch_Deck_v2.pdf) — 13 pages with selectable text, linked sources, hosting details and explicit prototype limits.
+- [YouTube description and music credits](submission/Common_Ground_Launch_v2_description.txt) and [thumbnail](submission/Common_Ground_Launch_v2_Thumbnail.jpg).
+
+Only the final video and PDF are retained in that folder. Uploading the video to YouTube and completing the hackathon submission are still manual steps.
+
 ## The core flow
 
 1. Create a local account and choose a preferred language.
@@ -198,7 +208,7 @@ Interface dictionaries cover English, Malayalam, Hindi and Tamil, including the 
 | `src/server/` | Fastify API, local authentication, SQLite, live updates, read state and summaries |
 | `src/adapters/` | Sarvam speech/translation/reasoning, interpretation validation and legacy integrations |
 | `src/web/` | React screens, decision cards, recording/review, playback and catch-up snapshots |
-| `src/web/styles/y2k.css` | Current visual theme |
+| `src/web/styles/theme.css` | Current navy-blue and warm-white visual theme |
 | `src/calls/` | Simulated call policy/keypad flow and deferred Vobiz integration |
 | `src/demo/` | Prepared family scenario and multilingual phrases |
 

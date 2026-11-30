@@ -1,68 +1,44 @@
-\# Hackathon rules and submission checklist
+# Hackathon requirements and submission checklist
 
+Updated 30 November 2026 against the build/submission screenshots supplied by the team. The official event dashboard remains authoritative. This replaces the earlier draft checklist; a mandatory Wispr API integration was not stated in the supplied build requirements. The prototype currently uses Sarvam.
 
+## GitHub and startup
 
-\## Required
+- [x] Public repository: https://github.com/AdithyanandanArun/CommonGround
+- [x] `docker-compose.yml` builds and starts the app with `docker compose up --build`.
+- [x] Published app port: `3000:3000`, showing Common Ground rather than a default server page.
+- [x] Starts without secret keys and without a `.env`. Clean Docker startup, signup, prepared demo and decisions were verified.
+- [x] Key-dependent speech recognition clearly says that a configured Sarvam API key is required. Typed participation and existing fallback behaviour remain available.
+- [x] `.env.example` contains placeholder configuration, not credentials.
+- [ ] Team confirms the requirement for about 300+ lines of its own hackathon work. File size or a test count alone does not certify authorship/timing.
+- [ ] A teammate downloads the latest clean clone and runs Docker independently before submission.
 
+## YouTube demo
 
+- [x] Final video prepared: [Common_Ground_Launch_v2.mp4](submission/Common_Ground_Launch_v2.mp4), 2:55, 1080p.
+- [x] Current navy-blue/warm-white theme, complete app captures, hosted preview link and explicit planned-call status.
+- [x] [Upload description and music attribution](submission/Common_Ground_Launch_v2_description.txt) and [thumbnail](submission/Common_Ground_Launch_v2_Thumbnail.jpg) prepared.
+- [ ] Upload to YouTube as public or unlisted and check the resulting video/link. A repository MP4 is not a substitute for the required YouTube link.
 
-\- \[ ] Use Wispr
+## Pitch deck PDF
 
-\- \[ ] GitHub project is public
+- [x] Final [Common_Ground_Pitch_Deck_v2.pdf](submission/Common_Ground_Pitch_Deck_v2.pdf), 13 pages, selectable text and clickable sources.
+- [x] Problem and solution: implemented decision loop first; two-way phone participation labelled as in development.
+- [x] Who it is for and how many: general everyday coordination audience, concrete scenarios and a bottom-up estimate with sourced inputs and labelled assumptions.
+- [x] What it depends on: current speech/AI models, provider alternatives, outages and an illustrative per-group API cost scenario.
+- [x] Launch plan: 10-group/about-50-person pilot targets, evaluation measures and controlled call validation.
+- [x] Hosting, key-free evaluation path, competitor positioning and prototype limitations included honestly.
 
-\- \[ ] `docker-compose.yml` starts the app with one command
+## Live link — optional
 
-\- \[ ] App is published on a port, such as `3000:3000`
+- [x] Hosted app: https://common-ground-main.onrender.com/; public page and health endpoint checked successfully.
+- [ ] Hosting owner confirms Render deployed the latest `main` and tests the public flow. A successful Git push does not by itself prove deployment completed.
+- [x] Render Free cold starts and ephemeral local data disclosed; no permanent-storage or uptime guarantee claimed.
 
-\- \[ ] The port shows our app, not a default server page
+## Final submission
 
-\- \[ ] Starts and shows the main screen without secret keys
+- [ ] Read the official evaluation criteria and FAQ.
+- [ ] Confirm all three required links/files: public GitHub, public/unlisted YouTube video under 3 minutes, final PDF deck. Include the live link if desired.
+- [ ] Submit once per team by the deadline shown on the official page. The supplied screenshot states 30 November, 11:59 PM; recheck the dashboard before submitting.
 
-\- \[ ] Features needing a key show "key not set"
-
-\- \[ ] `.env.example` has placeholder values, if environment variables are used
-
-\- \[ ] Starts without a `.env` file
-
-\- \[ ] About 300 or more lines of our own code, written during the hackathon
-
-\- \[ ] Not a starter template with small changes
-
-
-
-\## Team rule
-
-
-
-Each of the three members handwrites about 300 lines and commits them from their
-
-own account.
-
-
-
-\## Final test
-
-
-
-1\. Clone the public repo into a new folder.
-
-2\. Don't create a `.env` file.
-
-3\. Run `docker compose up --build`.
-
-4\. Open `http://localhost:3000`.
-
-5\. Load the demo family and complete the whole scenario.
-
-
-
-\## Confirm with organisers
-
-
-
-\- \[ ] Does using the Wispr Flow app count as using Wispr?
-
-\- \[ ] Is AI-written code allowed beyond the handwritten part?
-
-\- \[ ] Does the 300-line rule apply per person or per project?
-
+Only final upload files are retained in `submission/`. See [submission/README.md](submission/README.md) for the upload order and credits.
