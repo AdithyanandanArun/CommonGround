@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { WebSocket } from 'ws'
 import { inboundFallbackXml, inboundResponseXml, type InboundTurn } from '../calls/inbound'
-import { gatherXml, sayAndHangupXml, verifyVobizCallback, verifyVobizSignature } from '../calls/vobiz'
+import { canSpeak, gatherXml, hangupXml, sayAndHangupXml, verifyVobizCallback, verifyVobizSignature } from '../calls/vobiz'
 import { SETTING_KEYS, type SettingKey, type SocketEvent } from '../shared/api'
 import { HttpError, badRequest, forbidden } from './errors'
 import { createService, type ServiceOptions } from './service'
@@ -102,8 +102,9 @@ export async function createApp(options: AppOptions) {
 
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
     const status = error instanceof HttpError ? error.status : (error.statusCode ?? 500)
-    if (status >= 500) console.error(error)
-    reply.status(status).send({ error: status >= 500 ? 'Something went wrong' : error.message })
+    const known = error instanceof HttpError || status < 500
+    if (!known) console.error(error)
+    reply.status(status).send({ error: known ? error.message : 'Something went wrong' })
   })
 
   const tokenOf = (request: FastifyRequest): string => {
@@ -317,24 +318,34 @@ export async function createApp(options: AppOptions) {
   const digitUrl = (call: CallRow) =>
     `${service.vobizConfig(call.groupId)?.baseUrl}/api/vobiz/${call.id}/digit`
 
+  const ask = async (call: CallRow, text: string): Promise<string> => {
+    const language = service.callContext(call).member.language
+    const audioUrl = await service.callAudioUrl(call.groupId, text, language)
+    if (!audioUrl && !canSpeak(language)) {
+      service.failCall(call)
+      return hangupXml()
+    }
+    return gatherXml({ action: digitUrl(call), text, language, audioUrl })
+  }
+
   const xml = (reply: FastifyReply, body: string) => reply.type('application/xml').send(body)
 
   app.post<IdParams>('/api/vobiz/:id/answer', async (request, reply) => {
     const call = vobizCall(request)
     const text = service.answer(call)
-    const language = service.callContext(call).member.language
-    return xml(reply, gatherXml({ action: digitUrl(call), text, language }))
+    return xml(reply, await ask(call, text))
   })
 
   app.post<IdParams>('/api/vobiz/:id/digit', async (request, reply) => {
     const call = vobizCall(request)
-    const language = service.callContext(call).member.language
     const digit = String((request.body as Record<string, string> | null)?.Digits ?? '')
     const result = service.press(call, digit)
-    if (result.step === 'done') {
-      return xml(reply, sayAndHangupXml({ text: service.goodbye(call, result), language }))
-    }
-    return xml(reply, gatherXml({ action: digitUrl(call), text: result.say, language }))
+    if (result.step !== 'done') return xml(reply, await ask(call, result.say))
+    const text = service.goodbye(call, result)
+    const language = service.callContext(call).member.language
+    const audioUrl = await service.callAudioUrl(call.groupId, text, language)
+    if (!audioUrl && !canSpeak(language)) return xml(reply, hangupXml())
+    return xml(reply, sayAndHangupXml({ text, language, audioUrl }))
   })
 
   app.post<IdParams>('/api/vobiz/:id/hangup', async (request) => {
@@ -419,6 +430,15 @@ export async function createApp(options: AppOptions) {
     if (/^[A-Za-z0-9_-]{1,80}$/.test(callUuid)) service.hangUpInbound(callUuid)
     return ok
   })
+
+  app.get<{ Params: { groupId: string; file: string } }>(
+    '/api/call-audio/:groupId/:file',
+    async (request, reply) => {
+      const name = request.params.file.replace(/\.wav$/, '')
+      const audio = await service.callAudio(request.params.groupId, name)
+      return reply.type('audio/wav').send(audio)
+    },
+  )
 
   app.get('/api/socket', { websocket: true }, (socket, request) => {
     const token = tokenOf(request)

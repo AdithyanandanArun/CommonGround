@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Save } from 'lucide-react'
-import { type IntegrationId, type Language } from '../../shared/api'
+import { type IntegrationId, type IntegrationView, type Language, type SettingKey } from '../../shared/api'
 import { languageNames } from '../i18n'
 import { useGroup } from '../lib/context'
 import './panels.css'
@@ -9,9 +9,77 @@ type ProfileDraft = { name: string; language: Language; phone: string; callOptIn
 
 const INTEGRATION_LABELS: Record<IntegrationId, string> = {
   sarvam: 'Voice input and playback',
-  wispr: 'Legacy dictation',
+  wispr: 'Wispr Flow dictation',
   llm: 'AI assistant',
+  openrouter: 'OpenRouter',
   vobiz: 'Vobiz phone calls',
+}
+
+type ConnectionField = { key: SettingKey; label: string; plain?: boolean }
+
+const CONNECTION_FIELDS: Record<IntegrationId, ConnectionField[]> = {
+  sarvam: [{ key: 'sarvam_api_key', label: 'Sarvam API key' }],
+  wispr: [{ key: 'wispr_api_key', label: 'Wispr API key' }],
+  llm: [{ key: 'anthropic_api_key', label: 'Anthropic API key' }],
+  openrouter: [
+    { key: 'openrouter_api_key', label: 'OpenRouter API key' },
+    { key: 'openrouter_model', label: 'OpenRouter model', plain: true },
+  ],
+  vobiz: [
+    { key: 'vobiz_auth_id', label: 'Vobiz Auth ID' },
+    { key: 'vobiz_auth_token', label: 'Vobiz Auth token' },
+    { key: 'vobiz_from_number', label: 'Vobiz outbound number', plain: true },
+  ],
+}
+
+function ConnectionFields({ integration }: { integration: IntegrationView }) {
+  const { api, busy, run, t } = useGroup()
+  const [values, setValues] = useState<Partial<Record<SettingKey, string>>>({})
+  const [saved, setSaved] = useState(false)
+  const fields = CONNECTION_FIELDS[integration.id]
+  const entries = Object.entries(values).flatMap(([key, value]) => value.trim() ? [[key, value.trim()]] : [])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (await run(() => api.saveSettings(Object.fromEntries(entries)))) {
+      setValues({})
+      setSaved(true)
+    }
+  }
+
+  async function clear() {
+    if (await run(() => api.saveSettings(Object.fromEntries(fields.map(({ key }) => [key, '']))))) {
+      setValues({})
+      setSaved(false)
+    }
+  }
+
+  return (
+    <details className="panel-field">
+      <summary>{t('settings')}</summary>
+      <form className="panel-field" onSubmit={save} autoComplete="off">
+        {fields.map(({ key, label, plain }) => (
+          <label key={key} className="panel-field">
+            <span>{label}</span>
+            <input
+              type={plain ? 'text' : 'password'}
+              maxLength={400}
+              value={values[key] ?? ''}
+              onChange={(event) => {
+                setValues({ ...values, [key]: event.target.value })
+                setSaved(false)
+              }}
+            />
+          </label>
+        ))}
+        <div className="panel-actions">
+          {integration.ready && <button type="button" className="panel-button" disabled={busy} onClick={clear}>{t('removeConnectionKeys')}</button>}
+          <button type="submit" className="panel-button panel-primary" disabled={busy || entries.length === 0}>{t('save')}</button>
+        </div>
+        {saved && <p className="panel-status" role="status">{t('saved')}</p>}
+      </form>
+    </details>
+  )
 }
 
 export function SettingsPanel() {
@@ -125,13 +193,18 @@ export function SettingsPanel() {
 
       <h3>{t('integrations')}</h3>
       <ul className="panel-list">
-        {state.integrations.filter((integration) => integration.id !== 'wispr').map((integration) => (
-          <li key={integration.id} className="panel-item">
-            <p className="panel-item-name">{INTEGRATION_LABELS[integration.id]}</p>
-            <p className="panel-status">{integration.ready ? t('ready') : t('keyNotSet')}</p>
-
-          </li>
-        ))}
+        {state.integrations.map((integration) => {
+          // The Wispr Flow app dictates into the message box without any key.
+          const flowApp = integration.id === 'wispr' && !integration.ready
+          return (
+            <li key={integration.id} className="panel-item">
+              <p className="panel-item-name">{INTEGRATION_LABELS[integration.id]}</p>
+              <p className="panel-status">{t(flowApp ? 'flowApp' : integration.ready ? 'ready' : 'keyNotSet')}</p>
+              {flowApp && <p className="panel-note">{t('flowOptionalKey')}</p>}
+              {me.isAdmin && <ConnectionFields integration={integration} />}
+            </li>
+          )
+        })}
       </ul>
       <p className="panel-note">{t('managedServices')}</p>
     </section>

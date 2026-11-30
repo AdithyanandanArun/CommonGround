@@ -77,6 +77,18 @@
 .rec-wave i { width: 3px; height: 100%; border-radius: 2px; background: currentColor; transform: scaleY(.35); animation: wave .9s ease-in-out infinite; }
 .rec-wave i:nth-child(2) { animation-delay: .12s; } .rec-wave i:nth-child(3) { animation-delay: .24s; } .rec-wave i:nth-child(4) { animation-delay: .36s; } .rec-wave i:nth-child(5) { animation-delay: .48s; }
 
+/* Wispr Flow dictation sheet */
+.flow-head { display: flex; align-items: center; gap: 16px; }
+.flow-head > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.flow-mic { flex: 0 0 auto; width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: var(--navy-900); color: #fff; }
+.flow-keys { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.flow-keys kbd { padding: 3px 12px; border: 1.5px solid var(--line-strong); border-bottom-width: 3px; border-radius: 8px; background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 700; }
+.voice-sheet .flow-field { min-height: 120px; max-height: 40dvh; border-color: var(--navy-600); font-size: 1.1rem; }
+.flow-options { display: flex; flex-direction: column; gap: 8px; }
+.flow-options .recording-help { margin: 0; }
+.flow-options .rec-wave { margin-inline-start: auto; color: var(--navy-700); }
+.voice-sheet .voice-actions { justify-content: flex-end; }
+
 /* Confirmation sheet */
 .voice-sheet {
   width: min(580px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow-y: auto;
@@ -111,6 +123,10 @@
   .voice-composer { padding: 8px; }
   .voice-actions .voice-button { flex-basis: 90px; }
   .voice-actions .voice-primary { min-width: 0; }
+}
+
+@media (max-width: 760px) {
+  .flow-mic { width: 44px; height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

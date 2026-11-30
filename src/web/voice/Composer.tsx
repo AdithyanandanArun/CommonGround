@@ -1,11 +1,13 @@
 import { Mic, Send, Square, Trash2, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { DraftResult } from '../../shared/api'
+import type { DraftResult, Language } from '../../shared/api'
 import { samplePhrases } from '../../demo/family'
 import { useGroup } from '../lib/context'
 import { AudioButton } from './AudioButton'
 import { ConfirmSheet } from './ConfirmSheet'
+import { FlowSheet } from './FlowSheet'
 import { useRecorder } from './useRecorder'
+import { stopActiveSpeech } from './useSpeech'
 import './voice.css'
 
 function formatSeconds(total: number): string {
@@ -33,6 +35,9 @@ export function Composer() {
     return () => URL.revokeObjectURL(url)
   }, [recordingClip])
   const [draft, setDraft] = useState<DraftResult | undefined>(undefined)
+  const [flowOpen, setFlowOpen] = useState(false)
+  // Language chosen in the Wispr Flow sheet; applies to this message only.
+  const [flowLanguage, setFlowLanguage] = useState<Language>()
 
   const starting = recorder.status === 'starting'
   const recording = recorder.status === 'recording'
@@ -41,6 +46,12 @@ export function Composer() {
   const canSend = !starting && !busy && !preparing && (hasText || (transcriptionReady && (recording || recordingClip !== undefined)))
 
   function toggleMic() {
+    // Without a transcription service, dictation goes through the Wispr Flow app.
+    if (!transcriptionReady && !recording) {
+      stopActiveSpeech()
+      setFlowOpen(true)
+      return
+    }
     if (recording) {
       if (transcriptionReady && !hasText) { void send(); return }
       const pending = recorder.stop()
@@ -54,17 +65,18 @@ export function Composer() {
     void recorder.start()
   }
 
-  async function send() {
+  async function send(flowText?: string, flowAudio?: string) {
     if (preparingRef.current || busy) return
     preparingRef.current = true
     setPreparing(true)
     try {
-      const audio = (await recorder.stop()) ?? (await pendingClip.current) ?? recordingClip
+      const typed = flowText ?? text.trim()
+      const audio = flowText ? flowAudio : ((await recorder.stop()) ?? (await pendingClip.current) ?? recordingClip)
       setClip(audio)
-      if (!hasText && !(transcriptionReady && audio !== undefined)) return
+      if (!typed && !(transcriptionReady && audio !== undefined)) return
       const outcome: { result?: DraftResult } = {}
       const ok = await run(async () => {
-        outcome.result = await api.draft({ text: text.trim(), language: state.me.language, audioBase64: audio })
+        outcome.result = await api.draft({ text: typed, language: flowLanguage ?? state.me.language, audioBase64: audio })
       })
       if (ok && outcome.result) setDraft(outcome.result)
     } finally {
@@ -73,8 +85,17 @@ export function Composer() {
     }
   }
 
+  function finishFlow(spoken: string, audio: string | undefined) {
+    setFlowOpen(false)
+    setText(spoken)
+    setClip(audio)
+    pendingClip.current = Promise.resolve(audio)
+    void send(spoken, audio)
+  }
+
   function finish() {
     recorder.cancel()
+    setFlowLanguage(undefined)
     setDraft(undefined)
     setText('')
     setClip(undefined)
@@ -140,6 +161,14 @@ export function Composer() {
         </button>
       </div>
 
+      {flowOpen && (
+        <FlowSheet
+          language={flowLanguage ?? state.me.language}
+          onLanguage={setFlowLanguage}
+          onCancel={() => setFlowOpen(false)}
+          onDone={finishFlow}
+        />
+      )}
       {draft && <ConfirmSheet draft={draft} onDone={finish} />}
     </section>
   )

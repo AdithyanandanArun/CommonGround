@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,15 +13,30 @@ let dataDir: string
 let clock: number
 let context: Awaited<ReturnType<typeof createApp>>
 let db: ReturnType<typeof openDatabase>
+let requests: { url: string; body: any }[]
+let fetchImpl: typeof fetch
 
 const build = async (speechOptions: { sarvamApiKey?: string; sarvamFetch?: typeof fetch } = {}) => {
   db = openDatabase(join(dataDir, 'test.db'))
-  context = await createApp({ db, dataDir, callDelayMs: 1000, now: () => new Date(clock), ...speechOptions })
+  context = await createApp({
+    db,
+    dataDir,
+    callDelayMs: 1000,
+    now: () => new Date(clock),
+    publicBaseUrl: 'https://example.test',
+    fetchImpl: (url, init) => fetchImpl(url, init),
+    ...speechOptions,
+  })
 }
 
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'common-ground-'))
   clock = Date.parse('2026-11-29T06:00:00Z')
+  requests = []
+  fetchImpl = async (url, init) => {
+    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+    throw new Error('offline')
+  }
   await build()
 })
 
@@ -67,6 +83,14 @@ async function say(session: Session, text: string, changes: object = {}) {
   return { ...result, suggestion }
 }
 
+async function cancelCar(session: Session) {
+  const transport = (await stateOf(session)).decisions[1]!
+  return say(session, 'The car is not available', {
+    kind: 'change',
+    targetDecisionId: transport.id,
+  })
+}
+
 const advance = async (ms: number) => {
   clock += ms
   await context.service.tick()
@@ -87,8 +111,8 @@ describe('demo family', () => {
 
   it('reopens only transport and pickup when the son cancels', async () => {
     const { son, daughter } = await demo()
-    const result = await say(son, "I can't bring the car.")
-    expect(result.suggestion.kind).toBe('change')
+    const result = await cancelCar(son)
+    expect(result.suggestion.source).toBe('rules')
     expect(result.status).toBe(200)
     const state = await stateOf(daughter)
     expect(state.decisions.map((decision) => decision.status)).toEqual([
@@ -103,13 +127,17 @@ describe('demo family', () => {
 
   it('replaces the reopened plan and calls again only after it is agreed', async () => {
     const { son, daughter, uncle, grandmother } = await demo()
-    await say(son, "I can't bring the car.")
-    const proposal = await say(daughter, "Let's book a taxi for Monday.", { kind: 'proposal' })
+    await cancelCar(son)
+    const reopened = (await stateOf(daughter)).decisions[1]!
+    const proposal = await say(daughter, 'A taxi instead', {
+      kind: 'proposal',
+      targetDecisionId: reopened.id,
+      affectedMemberIds: [grandmother.memberId],
+    })
     expect(proposal.status).toBe(200)
     let state = await stateOf(daughter)
     const transport = state.decisions[1]!
-    expect(proposal.suggestion.targetDecisionId).toBe(transport.id)
-    expect(transport.versions.at(-1)!.text).toBe("Let's book a taxi for Monday.")
+    expect(transport.versions.at(-1)!.text).toBe('A taxi instead')
 
     for (const session of [son, uncle]) {
       await send('POST', `/decisions/${transport.id}/vote`, { choice: 'agree' }, session.token)
@@ -252,13 +280,13 @@ describe('access', () => {
 
   it('hides phone numbers and keys from other members', async () => {
     const { daughter, son } = await demo()
-    await send('PUT', '/settings', { anthropic_api_key: 'secret-value' }, daughter.token)
-    const denied = await send('PUT', '/settings', { anthropic_api_key: 'x' }, son.token)
+    await send('PUT', '/settings', { openrouter_api_key: 'secret-value' }, daughter.token)
+    const denied = await send('PUT', '/settings', { openrouter_api_key: 'x' }, son.token)
     expect(denied.status).toBe(403)
     const state = JSON.stringify(await stateOf(daughter)) + JSON.stringify(await stateOf(son))
     expect(state).not.toContain('secret-value')
     expect(state).not.toContain('+910000000000')
-    expect((await stateOf(son)).integrations.find((entry) => entry.id === 'llm')!.ready).toBe(true)
+    expect((await stateOf(son)).integrations.find((entry) => entry.id === 'openrouter')!.ready).toBe(true)
   })
 
   it('keeps drafts private until confirmed', async () => {
@@ -271,7 +299,7 @@ describe('access', () => {
   it('rejects votes on an outdated version', async () => {
     const { uncle, son } = await demo()
     const transport = (await stateOf(uncle)).decisions[1]!
-    await say(son, "I can't bring the car.")
+    await cancelCar(son)
     const vote = await send(
       'POST',
       `/decisions/${transport.id}/vote`,
@@ -568,16 +596,12 @@ describe('stateless transcription', () => {
     const owner = (await send('POST', '/groups', { groupName: 'Family', name: 'Asha', language: 'en' })).data as Session
     expect((await send('PUT', '/settings', { wispr_api_key: 'wispr-team-secret' }, owner.token)).status).toBe(200)
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ text: ' Wispr heard this ' })))
-    vi.stubGlobal('fetch', fetchMock)
-    try {
-      const result = await send('POST', '/transcriptions', body(), owner.token)
-      expect(result.status).toBe(200)
-      expect(result.data).toEqual({ text: 'Wispr heard this' })
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      expect(JSON.stringify(result.data)).not.toContain('wispr-team-secret')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    fetchImpl = fetchMock as unknown as typeof fetch
+    const result = await send('POST', '/transcriptions', body(), owner.token)
+    expect(result.status).toBe(200)
+    expect(result.data).toEqual({ text: 'Wispr heard this' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(result.data)).not.toContain('wispr-team-secret')
   })
 
   it('rate limits transcription requests per minute', async () => {
@@ -633,5 +657,156 @@ describe('profile continuity through the group forms', () => {
 
   it('rejects invalid credentials rather than silently creating an anonymous group', async () => {
     expect((await send('POST', '/groups', { groupName: 'Invalid', name: 'Guest', language: 'en' }, 'invalid-token')).status).toBe(401)
+  })
+})
+
+describe('voice, speech and translation', () => {
+  const wav = Buffer.alloc(100)
+  wav.write('RIFF', 0, 'latin1')
+  wav.write('WAVE', 8, 'latin1')
+  const recording = wav.toString('base64')
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+
+  const respondWith = (handlers: Record<string, (body: any) => unknown>) => {
+    fetchImpl = async (url, init) => {
+      const body = JSON.parse(String(init?.body))
+      requests.push({ url: String(url), body })
+      const host = Object.keys(handlers).find((key) => String(url).includes(key))
+      if (!host) throw new Error('offline')
+      return new Response(JSON.stringify(handlers[host]!(body)))
+    }
+  }
+
+  const translated = (body: any) => {
+    const targets = body.response_format.json_schema.schema.required as string[]
+    const content = Object.fromEntries(targets.map((target) => [target, `${target} text`]))
+    return {
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(content) } }],
+    }
+  }
+
+  it('turns a recording into a message with Wispr', async () => {
+    const { daughter, son } = await demo()
+    await send('PUT', '/settings', { wispr_api_key: 'key' }, daughter.token)
+    respondWith({ wisprflow: () => ({ text: 'Spoken words' }) })
+    const { status, data } = await send(
+      'POST',
+      '/messages',
+      { language: 'en', audioBase64: recording },
+      son.token,
+    )
+    expect(status).toBe(200)
+    expect(data.message).toMatchObject({ text: 'Spoken words', hasAudio: true })
+    expect(requests[0]!.body.context.dictionary_context).toContain('Ammini')
+  })
+
+  it('explains a missing Wispr key and keeps nothing after a failure', async () => {
+    const { daughter, son } = await demo()
+    const body = { language: 'en', audioBase64: recording }
+    const missing = await send('POST', '/messages', body, son.token)
+    expect(missing).toMatchObject({ status: 409, data: { error: 'Wispr key not set' } })
+    await send('PUT', '/settings', { wispr_api_key: 'key' }, daughter.token)
+    expect((await send('POST', '/messages', body, son.token)).status).toBe(400)
+    expect((await stateOf(son)).messages.filter((item) => item.status === 'draft')).toEqual([])
+  })
+
+  it('speaks with a group Sarvam key once and reuses the audio', async () => {
+    const { daughter, son } = await demo()
+    const body = { text: 'Hello', language: 'ml' }
+    expect((await send('POST', '/speech', body, son.token)).status).toBe(400)
+    await send('PUT', '/settings', { sarvam_api_key: 'key' }, daughter.token)
+    respondWith({ sarvam: () => ({ audios: [recording] }) })
+    const first = await send('POST', '/speech', body, son.token)
+    expect(first).toMatchObject({ status: 200, data: { audios: [recording] } })
+    expect((await send('POST', '/speech', body, son.token)).data).toEqual(first.data)
+    expect(requests.filter((item) => item.url.includes('sarvam'))).toHaveLength(1)
+    const denied = await context.app.inject({ method: 'POST', url: '/api/speech', payload: body })
+    expect(denied.statusCode).toBe(401)
+  })
+
+  it('translates new messages and earlier ones after a key is added', async () => {
+    const { daughter, son } = await demo()
+    await say(son, 'Before the key', { kind: 'chat' })
+    respondWith({ openrouter: translated })
+    await send('PUT', '/settings', { openrouter_api_key: 'key' }, daughter.token)
+    await settle()
+    const message = (await stateOf(daughter)).messages.at(-1)!
+    expect(message.translations).toEqual({ ml: 'ml text', hi: 'hi text', ta: 'ta text' })
+  })
+
+  it('does not share translations between groups', async () => {
+    const first = await demo()
+    const second = await demo()
+    await say(first.son, 'Same words', { kind: 'chat' })
+    await say(second.son, 'Same words', { kind: 'chat' })
+    respondWith({ openrouter: translated })
+    await send('PUT', '/settings', { openrouter_api_key: 'key' }, first.daughter.token)
+    await settle()
+    expect((await stateOf(first.son)).messages.at(-1)!.translations.hi).toBe('hi text')
+    expect((await stateOf(second.son)).messages.at(-1)!.translations).toEqual({})
+  })
+
+  async function phoneGroup(keys: object) {
+    const admin = (
+      await send('POST', '/groups', {
+        groupName: 'Trip',
+        name: 'Asha',
+        language: 'ml',
+        phone: '+919000000000',
+        callOptIn: true,
+      })
+    ).data as Session
+    await send(
+      'PUT',
+      '/settings',
+      { vobiz_auth_id: 'id', vobiz_auth_token: 'token', vobiz_from_number: '+911800000000', ...keys },
+      admin.token,
+    )
+    await say(admin, 'Meet on Friday', {
+      kind: 'proposal',
+      affectedMemberIds: [admin.memberId],
+    })
+    return admin
+  }
+
+  it('calls in Malayalam with Sarvam recordings', async () => {
+    const admin = await phoneGroup({ sarvam_api_key: 'key' })
+    respondWith({
+      sarvam: () => ({ audios: [recording] }),
+      vobiz: () => ({ request_uuid: 'call' }),
+    })
+    await advance(20000)
+    const call = (await stateOf(admin)).calls[0]!
+    expect(call).toMatchObject({ provider: 'vobiz', status: 'ringing' })
+    expect(requests.filter((item) => item.url.includes('sarvam'))).toHaveLength(2)
+
+    const url = `https://example.test/api/vobiz/${call.id}/answer`
+    const signature = createHmac('sha1', 'token').update(url).digest('base64')
+    const answer = await context.app.inject({
+      method: 'POST',
+      url: `/api/vobiz/${call.id}/answer`,
+      headers: { 'x-vobiz-signature': signature },
+    })
+    const path = answer.body.match(/<Play>https:\/\/example\.test([^<]+)<\/Play>/)?.[1]
+    expect(answer.body).not.toContain('Friday')
+    const audio = await context.app.inject({ method: 'GET', url: path! })
+    expect(audio.rawPayload.equals(wav)).toBe(true)
+    const unsigned = await context.app.inject({
+      method: 'POST',
+      url: `/api/vobiz/${call.id}/answer`,
+    })
+    expect(unsigned.statusCode).toBe(403)
+  })
+
+  it('does not place a Malayalam call that could not be spoken', async () => {
+    const admin = await phoneGroup({})
+    await advance(20000)
+    expect((await stateOf(admin)).calls[0]!.status).toBe('failed')
+    expect(requests).toEqual([])
+  })
+
+  it('refuses unsafe call audio paths', async () => {
+    const url = '/api/call-audio/..%2F..%2Faudio/x.wav'
+    expect((await context.app.inject({ method: 'GET', url })).statusCode).toBe(404)
   })
 })

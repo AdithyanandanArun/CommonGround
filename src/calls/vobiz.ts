@@ -29,7 +29,8 @@ export function escapeXml(text: string): string {
   })
 }
 
-function speak(text: string, language: Language): string {
+function speak(text: string, language: Language, audioUrl?: string): string {
+  if (audioUrl) return `<Play>${escapeXml(audioUrl)}</Play>`
   const providerLanguage = voiceLanguage(language)
   if (!providerLanguage) throw new Error('Unsupported Vobiz language')
   return `<Speak language="${providerLanguage}" voice="WOMAN">${escapeXml(text)}</Speak>`
@@ -39,12 +40,13 @@ export function gatherXml(input: {
   action: string
   text: string
   language: Language
+  audioUrl?: string
   numDigits?: number
   executionTimeout?: number
 }): string {
   const numDigits = input.numDigits ?? 1
   const executionTimeout = input.executionTimeout ?? 10
-  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="dtmf" numDigits="${numDigits}" executionTimeout="${executionTimeout}">${speak(input.text, input.language)}</Gather></Response>`
+  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="dtmf" numDigits="${numDigits}" executionTimeout="${executionTimeout}">${speak(input.text, input.language, input.audioUrl)}</Gather></Response>`
 }
 
 // Speech Gather: the transcript arrives in the action callback's `Speech` field.
@@ -54,14 +56,23 @@ export function gatherSpeechXml(input: {
   text: string
   language: Language
   speechLanguage: string
+  audioUrl?: string
   executionTimeout?: number
 }): string {
   const executionTimeout = input.executionTimeout ?? 20
-  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="speech" language="${escapeXml(input.speechLanguage)}" speechEndTimeout="auto" executionTimeout="${executionTimeout}">${speak(input.text, input.language)}</Gather></Response>`
+  return `<Response><Gather action="${escapeXml(input.action)}" method="POST" inputType="speech" language="${escapeXml(input.speechLanguage)}" speechEndTimeout="auto" executionTimeout="${executionTimeout}">${speak(input.text, input.language, input.audioUrl)}</Gather></Response>`
 }
 
-export function sayAndHangupXml(input: { text: string; language: Language }): string {
-  return `<Response>${speak(input.text, input.language)}<Hangup/></Response>`
+export function sayAndHangupXml(input: {
+  text: string
+  language: Language
+  audioUrl?: string
+}): string {
+  return `<Response>${speak(input.text, input.language, input.audioUrl)}<Hangup/></Response>`
+}
+
+export function hangupXml(): string {
+  return '<Response><Hangup/></Response>'
 }
 
 export async function startVobizCall(input: {

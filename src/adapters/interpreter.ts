@@ -1,6 +1,15 @@
 import type { DecisionStatus, Language } from '../engine/types'
 import type { IntentKind, Suggestion, Translations } from '../shared/api'
 import { llmSuggest, validateSuggestion } from './llm'
+import { suggestWithOpenRouter, type OpenRouterConfig } from './openrouter'
+
+// Optional language-model providers. OpenRouter is tried first, then Anthropic, and
+// the local rules interpreter is always the fallback. A bare string is an Anthropic key.
+export type AiConfig = { openrouter?: OpenRouterConfig; anthropicApiKey?: string }
+
+export function aiConfig(value: AiConfig | string | undefined): AiConfig {
+  return typeof value === 'string' ? { anthropicApiKey: value } : value ?? {}
+}
 
 export type InterpretInput = {
   text: string
@@ -155,11 +164,20 @@ export function interpretWithRules(input: InterpretInput): Suggestion {
   }
 }
 
-export async function interpret(input: InterpretInput, apiKey?: string): Promise<Suggestion> {
+export async function interpret(input: InterpretInput, ai?: AiConfig | string): Promise<Suggestion> {
   const rules = interpretWithRules(input)
-  if (!apiKey?.trim()) return rules
+  const { openrouter, anthropicApiKey } = aiConfig(ai)
+  if (openrouter?.apiKey.trim()) {
+    try {
+      const suggestion = await suggestWithOpenRouter(input, openrouter)
+      if (suggestion) return suggestion
+    } catch {
+      // Fall through to the next provider.
+    }
+  }
+  if (!anthropicApiKey?.trim()) return rules
   try {
-    const suggestion = validateSuggestion(await llmSuggest(input, apiKey), input)
+    const suggestion = validateSuggestion(await llmSuggest(input, anthropicApiKey), input)
     return suggestion ?? rules
   } catch {
     return rules

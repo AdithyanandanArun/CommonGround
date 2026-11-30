@@ -87,7 +87,7 @@ export type NotificationView = {
   createdAt: string
 }
 
-export type IntegrationId = 'sarvam' | 'wispr' | 'llm' | 'vobiz'
+export type IntegrationId = 'sarvam' | 'wispr' | 'llm' | 'openrouter' | 'vobiz'
 
 export type IntegrationView = {
   id: IntegrationId
@@ -98,6 +98,9 @@ export type IntegrationView = {
 export type SettingKey =
   | 'wispr_api_key'
   | 'anthropic_api_key'
+  | 'sarvam_api_key'
+  | 'openrouter_api_key'
+  | 'openrouter_model'
   | 'vobiz_auth_id'
   | 'vobiz_auth_token'
   | 'vobiz_from_number'
@@ -105,6 +108,9 @@ export type SettingKey =
 export const SETTING_KEYS: SettingKey[] = [
   'wispr_api_key',
   'anthropic_api_key',
+  'sarvam_api_key',
+  'openrouter_api_key',
+  'openrouter_model',
   'vobiz_auth_id',
   'vobiz_auth_token',
   'vobiz_from_number',
@@ -147,6 +153,7 @@ export type TranscriptionBody = { language: Language; audioBase64: string }
 export type TranscriptionResult = { text: string }
 export type DraftResult = { message: MessageView; suggestion: Suggestion }
 export type ConfirmBody = Omit<Suggestion, 'source'>
+export type SpeechBody = { text: string; language: Language }
 export type VoteBody = { choice: 'agree' | 'object'; version?: number }
 export type AcknowledgeBody = { version: number }
 export type WithdrawBody = { reason: string }

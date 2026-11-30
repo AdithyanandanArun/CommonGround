@@ -155,6 +155,7 @@ export const en = {
   preparingAudio: 'Preparing your recording…',
   recordingHelp: 'Voice transcription is unavailable right now. You can still type your message.',
   managedServices: 'Voice services are managed by the team. You do not need an API key.',
+  removeConnectionKeys: 'Remove group keys',
   speechServiceFailed: 'Voice playback is unavailable or was blocked. Press Listen to retry, or read the plan.',
   transcribing: 'Transcribing your recording…',
   topicAppointment: 'the appointment',
@@ -216,6 +217,17 @@ export const en = {
   vcTranscribing: 'Transcribing your command…',
   vcConfirming: 'Confirming…',
   microphoneInUse: 'The microphone is already in use by another recording. Stop that one first.',
+  done: 'Done',
+  speakingLanguage: 'Language you are speaking',
+  flowTitle: 'Speak with Wispr Flow',
+  flowDesktop: 'Press these keys and speak. Press them again when you finish. Use your own Flow shortcut if you changed it.',
+  flowMobile: 'Tap the Flow button or the Flow keyboard microphone, speak, then tap the check mark.',
+  flowWaiting: 'Your words will appear here',
+  flowLanguage: 'Choose the same language in Flow.',
+  flowSaveVoice: 'Also save my voice',
+  flowNoRecording: 'Your voice cannot be recorded here, but Flow still works.',
+  flowApp: 'Uses the Flow app',
+  flowOptionalKey: 'No key is needed with the Flow app. A Wispr API key is optional.',
 }
 
 export type StringKey = keyof typeof en

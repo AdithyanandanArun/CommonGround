@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { SarvamError, synthesizeWithSarvam, transcribeWithSarvam } from '../adapters/sarvam'
-import { interpret } from '../adapters/interpreter'
+import { interpret, type AiConfig } from '../adapters/interpreter'
+import type { OpenRouterConfig } from '../adapters/openrouter'
+import { MAX_SPEECH_LENGTH, SPEECH_VOICE, SarvamError, speakWithSarvam, synthesizeWithSarvam, transcribeWithSarvam } from '../adapters/sarvam'
 import { translate } from '../adapters/translate'
 import { transcribeWithWispr } from '../adapters/wispr'
 import {
@@ -53,7 +54,7 @@ import {
   type Suggestion,
 } from '../shared/api'
 import { transaction } from './db'
-import { badRequest, conflict, forbidden, notFound } from './errors'
+import { HttpError, badRequest, conflict, forbidden, notFound } from './errors'
 import {
   createStore,
   type CallRow,
@@ -74,6 +75,7 @@ export type ServiceOptions = {
   // Inbound Vobiz dial-in. Needs publicBaseUrl as well; the auth token verifies callbacks.
   vobizInbound?: { number: string; authToken: string }
   callDelayMs?: number
+  fetchImpl?: typeof fetch
   now?: () => Date
   onChange?: (groupId: string) => void
   isOnline?: (memberId: string) => boolean
@@ -89,6 +91,8 @@ export function createService(options: ServiceOptions) {
   const { db, dataDir, publicBaseUrl } = options
   const store = createStore(db)
   const audioDir = join(dataDir, 'audio')
+  const speechDir = join(dataDir, 'speech')
+  const fetchImpl = options.fetchImpl ?? fetch
   const now = options.now ?? (() => new Date())
   const stamp = () => now().toISOString()
   const changed = (groupId: string) => options.onChange?.(groupId)
@@ -100,12 +104,74 @@ export function createService(options: ServiceOptions) {
   const speechCache = new Map<string, { audios: string[]; expires: number }>()
   const speechPending = new Map<string, Promise<{ audios: string[] }>>()
   let speechCacheBytes = 0
-  const sarvamKey = options.sarvamApiKey?.trim()
+  const sarvamEnvKey = options.sarvamApiKey?.trim()
+  const sarvamFetch = options.sarvamFetch ?? fetchImpl
 
   const audioPath = (messageId: string) => join(audioDir, `${messageId}.wav`)
 
   function settingsOf(groupId: string) {
-    return { ...store.settings(groupId), ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}) }
+    return {
+      ...store.settings(groupId),
+      ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}),
+      ...(sarvamEnvKey ? { sarvam_api_key: sarvamEnvKey } : {}),
+    }
+  }
+
+  // The deployment key (SARVAM_API_KEY) wins over a key saved for the group.
+  const sarvamKeyOf = (groupId: string) => settingsOf(groupId).sarvam_api_key?.trim() || undefined
+
+  function openRouter(groupId: string): OpenRouterConfig | undefined {
+    const settings = settingsOf(groupId)
+    if (!settings.openrouter_api_key) return undefined
+    return {
+      apiKey: settings.openrouter_api_key,
+      model: settings.openrouter_model,
+      fetchImpl,
+    }
+  }
+
+  // Language-model providers for this group: OpenRouter first, Anthropic second, local rules last.
+  function aiOf(groupId: string): AiConfig {
+    return { openrouter: openRouter(groupId), anthropicApiKey: settingsOf(groupId).anthropic_api_key }
+  }
+
+  async function speechFile(
+    groupId: string,
+    text: string,
+    language: Language,
+    sampleRate: 8000 | 24000,
+  ): Promise<{ name: string; audio: Buffer }> {
+    const apiKey = sarvamKeyOf(groupId)
+    if (!apiKey) throw conflict('Sarvam key not set')
+    const name = createHash('sha256')
+      .update(JSON.stringify([groupId, text, language, sampleRate, SPEECH_VOICE]))
+      .digest('hex')
+    const path = join(speechDir, groupId, `${name}.wav`)
+    const cached = await readFile(path).catch(() => undefined)
+    if (cached) return { name, audio: cached }
+    const audio = await speakWithSarvam({ text, language, apiKey, sampleRate, fetchImpl: sarvamFetch }).catch(
+      () => {
+        throw new HttpError(502, 'Sarvam could not speak this right now')
+      },
+    )
+    await mkdir(join(speechDir, groupId), { recursive: true })
+    await writeFile(path, audio)
+    return { name, audio }
+  }
+
+  async function callAudioUrl(
+    groupId: string,
+    text: string,
+    language: Language,
+  ): Promise<string | undefined> {
+    const config = vobizConfig(groupId)
+    if (!config || !text) return undefined
+    try {
+      const { name } = await speechFile(groupId, text, language, 8000)
+      return `${config.baseUrl}/api/call-audio/${groupId}/${name}.wav`
+    } catch {
+      return undefined
+    }
   }
 
   function vobizConfig(groupId: string) {
@@ -130,9 +196,10 @@ export function createService(options: ServiceOptions) {
       missing: absent,
     })
     return [
-      build('sarvam', sarvamKey ? [] : ['SARVAM_API_KEY']),
+      build('sarvam', sarvamKeyOf(groupId) ? [] : ['sarvam_api_key']),
       build('wispr', missing('wispr_api_key')),
       build('llm', missing('anthropic_api_key')),
+      build('openrouter', missing('openrouter_api_key')),
       build('vobiz', [
         ...missing('vobiz_auth_id', 'vobiz_auth_token', 'vobiz_from_number'),
         ...(publicBaseUrl ? [] : ['PUBLIC_BASE_URL']),
@@ -154,23 +221,40 @@ export function createService(options: ServiceOptions) {
     }
   }
 
-  function textIn(text: string, from: Language, to: Language): string {
-    if (from === to) return text
-    return store.translations(text)[to] ?? text
+  function textIn(
+    groupId: string,
+    text: string,
+    from: Language,
+    to: Language,
+  ): { text: string; language: Language } {
+    const translated = from === to ? text : store.translations(groupId, text)[to]
+    return translated ? { text: translated, language: to } : { text, language: from }
   }
 
   async function ensureTranslations(groupId: string, text: string, from: Language): Promise<void> {
-    const known = store.translations(text)
+    const known = store.translations(groupId, text)
     const targets = LANGUAGES.filter((language) => language !== from && !known[language])
     if (targets.length === 0) return
-    const result = await translate(text, from, targets, settingsOf(groupId).anthropic_api_key)
+    const result = await translate(text, from, targets, aiOf(groupId))
     if (Object.keys(result).length === 0) return
-    store.saveTranslations(text, result)
+    store.saveTranslations(groupId, text, result)
     changed(groupId)
   }
 
   function translateLater(groupId: string, text: string, from: Language): void {
     ensureTranslations(groupId, text, from).catch(() => undefined)
+  }
+
+  async function translateHistory(groupId: string): Promise<void> {
+    const texts = new Map<string, Language>()
+    for (const { decision, languages } of loadDecisions(groupId)) {
+      const language = languages.at(-1)
+      if (language) texts.set(currentVersion(decision).text, language)
+    }
+    for (const message of store.messages(groupId, '').slice(-50)) {
+      if (message.status === 'posted') texts.set(message.text, message.language)
+    }
+    for (const [text, language] of texts) await ensureTranslations(groupId, text, language)
   }
 
   function loadDecisions(groupId: string): StoredDecision[] {
@@ -232,7 +316,7 @@ export function createService(options: ServiceOptions) {
       calls,
       now: at,
       provider,
-      initialDelayMs: callDelayMs,
+      initialDelayMs: provider === 'vobiz' ? Math.max(callDelayMs, 15000) : callDelayMs,
     })
 
     for (const id of plan.cancel) {
@@ -453,7 +537,7 @@ export function createService(options: ServiceOptions) {
   function dialInPlanText(session: DialInCallRow): string {
     const entry = loadDecisions(session.groupId ?? '').find((item) => item.decision.id === session.decisionId)
     if (!entry) return ''
-    return textIn(currentVersion(entry.decision).text, entry.languages.at(-1) ?? 'en', session.language)
+    return textIn(session.groupId ?? '', currentVersion(entry.decision).text, entry.languages.at(-1) ?? 'en', session.language).text
   }
 
   function dialInPrompt(session: DialInCallRow, prefix = ''): InboundTurn {
@@ -635,8 +719,8 @@ export function createService(options: ServiceOptions) {
   }
 
   function viewMessage(row: MessageRow): MessageView {
-    const { groupId: _groupId, ...view } = row
-    return { ...view, translations: store.translations(row.text) }
+    const { groupId, ...view } = row
+    return { ...view, translations: store.translations(groupId, row.text) }
   }
 
   function decisionViews(groupId: string): DecisionView[] {
@@ -646,7 +730,7 @@ export function createService(options: ServiceOptions) {
       ...decision,
       authorId,
       language: languages.at(-1) ?? 'en',
-      translations: store.translations(currentVersion(decision).text),
+      translations: store.translations(groupId, currentVersion(decision).text),
       messageIds: links.filter((link) => link.decisionId === decision.id).map((link) => link.id),
       waitingOn: decision.dependsOn.filter(
         (id) => stored.find((entry) => entry.decision.id === id)?.decision.status !== 'agreed',
@@ -689,7 +773,7 @@ export function createService(options: ServiceOptions) {
     const version = entry.decision.versions.find((item) => item.number === call.version)
     const index = entry.decision.versions.findIndex((item) => item.number === call.version)
     const from = entry.languages[index] ?? 'en'
-    const source = version?.text ?? ''
+    const spoken = textIn(call.groupId, version?.text ?? '', from, member.language)
     return {
       member,
       decision: entry.decision,
@@ -697,7 +781,7 @@ export function createService(options: ServiceOptions) {
         step: call.step,
         memberName: member.name,
         language: member.language,
-        decisionText: textIn(source, from, member.language),
+        decisionText: spoken.text,
       },
     }
   }
@@ -816,7 +900,19 @@ export function createService(options: ServiceOptions) {
         return
       }
       const config = vobizConfig(latest.groupId)
-      const possible = config && member.phone && isE164(member.phone) && canSpeak(member.language)
+      const { input } = callContext(latest)
+      const prompts = [
+        ivrPrompt({ ...input, step: 'identity' }),
+        ivrPrompt({ ...input, step: 'decision' }),
+      ]
+      const reachable = config && member.phone && isE164(member.phone)
+      const recordings = reachable
+        ? await Promise.all(
+            prompts.map((prompt) => callAudioUrl(latest.groupId, prompt, member.language)),
+          )
+        : []
+      const possible =
+        reachable && (canSpeak(member.language) || recordings.every((recording) => recording))
       if (!possible) {
         commit(latest.groupId, () =>
           store.updateCall({
@@ -829,7 +925,7 @@ export function createService(options: ServiceOptions) {
         )
         return
       }
-      if (isQuietHours(now())) return
+      if (isQuietHours(now()) || store.call(latest.id)?.status !== 'queued') return
       commit(latest.groupId, () =>
         store.updateCall({ ...latest, status: 'ringing', updatedAt: stamp() }),
       )
@@ -839,6 +935,7 @@ export function createService(options: ServiceOptions) {
           authToken: config.authToken,
           from: config.from,
           to: member.phone!,
+          fetchImpl,
           answerUrl: `${config.baseUrl}/api/vobiz/${latest.id}/answer`,
           hangupUrl: `${config.baseUrl}/api/vobiz/${latest.id}/hangup`,
         })
@@ -866,13 +963,20 @@ export function createService(options: ServiceOptions) {
   // Shared by drafts and the stateless transcription endpoint. Returns undefined
   // when no provider is configured; Sarvam takes precedence over Wispr.
   async function transcribe(member: MemberRow, audio: Buffer, language: Language): Promise<string | undefined> {
+    const sarvamKey = sarvamKeyOf(member.groupId)
     const wisprKey = settingsOf(member.groupId).wispr_api_key
     if (!sarvamKey && !wisprKey) return undefined
     if (transcriptionsInFlight >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
     transcriptionsInFlight += 1
     try {
-      if (sarvamKey) return (await transcribeWithSarvam({ audio, language, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })).text
-      const result = await transcribeWithWispr({ audioBase64: audio.toString('base64'), language, apiKey: wisprKey! })
+      if (sarvamKey) return (await transcribeWithSarvam({ audio, language, apiKey: sarvamKey, fetchImpl: sarvamFetch })).text
+      const result = await transcribeWithWispr({
+        audioBase64: audio.toString('base64'),
+        language,
+        apiKey: wisprKey!,
+        names: store.members(member.groupId).map(({ name }) => name),
+        fetchImpl,
+      })
       return result.text.trim()
     } catch (error) {
       if (sarvamKey) throw badRequest(error instanceof SarvamError ? error.message : 'Could not read the recording. Please record again.')
@@ -884,9 +988,12 @@ export function createService(options: ServiceOptions) {
     member: MemberRow,
     input: { text: string; language: Language; audio?: Buffer },
   ): Promise<DraftResult> {
-    const settings = settingsOf(member.groupId)
     let text = input.text
-    if (!text && input.audio) text = (await transcribe(member, input.audio, input.language)) ?? text
+    if (!text && input.audio) {
+      const heard = await transcribe(member, input.audio, input.language)
+      if (heard === undefined) throw conflict('Wispr key not set')
+      text = heard
+    }
     if (!text) throw badRequest('Please say or type a message')
     if (text.length > 2000) throw badRequest('This message is too long')
 
@@ -922,7 +1029,7 @@ export function createService(options: ServiceOptions) {
           affectedMemberIds: currentVersion(view).affectedMemberIds,
         })),
       },
-      settings.anthropic_api_key,
+      aiOf(member.groupId),
     )
     return { message: viewMessage(message), suggestion: withReplacement(suggestion, views) }
   }
@@ -965,6 +1072,7 @@ export function createService(options: ServiceOptions) {
     },
 
     async speech(member: MemberRow, text: string, language: Language, rate: number) {
+      const sarvamKey = sarvamKeyOf(member.groupId)
       if (!sarvamKey) throw badRequest('Voice service is not configured. You can still read the plan.')
       const key = createHash('sha256').update(JSON.stringify([member.groupId, text, language, rate])).digest('hex')
       const cached = speechCache.get(key)
@@ -973,7 +1081,7 @@ export function createService(options: ServiceOptions) {
       if (speechPending.size >= 4) throw badRequest('Voice service is busy. Please try again shortly.')
       const generate = async () => {
         try {
-          const result = await synthesizeWithSarvam({ text, language, rate, apiKey: sarvamKey, fetchImpl: options.sarvamFetch })
+          const result = await synthesizeWithSarvam({ text, language, rate, apiKey: sarvamKey, fetchImpl: sarvamFetch })
           const bytes = result.audios.reduce((sum, audio) => sum + audio.length, 0)
           for (const [id, entry] of speechCache) {
             if (entry.expires <= now().getTime() || speechCache.size >= 100 || speechCacheBytes + bytes > 20 * 1024 * 1024) {
@@ -1185,6 +1293,9 @@ export function createService(options: ServiceOptions) {
           store.saveSetting(member.groupId, key as SettingKey, value)
         }
       })
+      if (values.openrouter_api_key) {
+        translateHistory(member.groupId).catch(() => undefined)
+      }
     },
 
     simulatedCall(member: MemberRow, id: string): CallRow {
@@ -1200,6 +1311,23 @@ export function createService(options: ServiceOptions) {
     press,
     hangUp,
     callContext,
+    callAudioUrl,
+
+    failCall(call: CallRow): void {
+      const active = store.call(call.id)
+      if (!active || active.status !== 'answered') return
+      commit(active.groupId, () =>
+        store.updateCall({ ...active, status: 'failed', step: 'done', updatedAt: stamp() }),
+      )
+    },
+
+    async callAudio(groupId: string, name: string): Promise<Buffer> {
+      const safe = /^[0-9a-f-]{36}$/.test(groupId) && /^[0-9a-f]{64}$/.test(name)
+      if (!safe) throw notFound('Recording not found')
+      return readFile(join(speechDir, groupId, `${name}.wav`)).catch(() => {
+        throw notFound('Recording not found')
+      })
+    },
 
     inboundConfig: inbound,
     issueDialInPin,
@@ -1228,6 +1356,7 @@ export function createService(options: ServiceOptions) {
       const before = new Date(now().getTime() - 24 * 60 * 60 * 1000).toISOString()
       for (const groupId of store.expiredDemoGroups(before)) {
         for (const id of store.audioIds(groupId)) await rm(audioPath(id), { force: true })
+        await rm(join(speechDir, groupId), { recursive: true, force: true })
         store.deleteGroup(groupId)
       }
       store.deleteDialInBefore(before)

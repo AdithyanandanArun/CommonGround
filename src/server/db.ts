@@ -33,8 +33,10 @@ create table if not exists decision_versions (
   votes text not null, acknowledgements text not null, created_at text not null, reason text,
   primary key (decision_id, number)
 );
-create table if not exists translations (
-  text text not null, language text not null, result text not null, primary key (text, language)
+-- Translations are cached per group. The unscoped legacy translations table is left untouched and unused.
+create table if not exists group_translations (
+  group_id text not null references groups(id) on delete cascade, text text not null,
+  language text not null, result text not null, primary key (group_id, text, language)
 );
 create table if not exists calls (
   id text primary key, group_id text not null references groups(id) on delete cascade,

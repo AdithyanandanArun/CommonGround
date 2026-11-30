@@ -61,6 +61,15 @@ When microphone transcription is unavailable, use the command buttons or type th
 same phrases. Replies are shown as text and can be played when Sarvam or a matching
 device voice is available. Console commands and replies are English-first.
 
+### Wispr Flow dictation
+
+With no transcription service configured, **Tap to speak** opens the Wispr Flow
+sheet. Use the installed Wispr Flow app to dictate into the text field. Recording
+the original voice in the browser is optional. The recording stops after two
+minutes and the clip stays attached while you finish editing. Review the message
+before posting it. The browser cannot launch Wispr Flow or guarantee it can share
+the microphone with it.
+
 For local development, `npm start` and `npm run dev` also read the ignored `.env` file.
 Do not prefix the key with `VITE_`, commit it, or paste it into group settings.
 Microphone access needs `localhost` or HTTPS.
@@ -185,8 +194,11 @@ group settings show service availability without credential fields.
 | Service | Used for | Without it |
 |---|---|---|
 | Sarvam | Recording transcription and spoken playback | Typing, sample phrases, and matching browser voices |
-| Anthropic | Interpretation and translation | Rules and demo phrases |
+| OpenRouter or Anthropic | Interpretation and translation | Rules and demo phrases |
 | Vobiz | Outbound calls and inbound dial-in objections | Simulated phone |
+
+Group admins can manage optional group credentials under **Settings → Connections**.
+The deployment's Sarvam and Anthropic environment keys take precedence over group keys.
 
 | Environment variable | Purpose | Default |
 |---|---|---|

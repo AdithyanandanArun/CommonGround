@@ -393,17 +393,27 @@ export function createStore(db: DatabaseSync) {
       }
     },
 
-    translations(text: string): Translations {
+    translations(groupId: string, text: string): Translations {
       const result: Translations = {}
-      for (const row of all('select * from translations where text = ?', text)) {
+      for (const row of all(
+        'select * from group_translations where group_id = ? and text = ?',
+        groupId,
+        text,
+      )) {
         result[row.language as Language] = row.result
       }
       return result
     },
 
-    saveTranslations(text: string, translations: Translations): void {
+    saveTranslations(groupId: string, text: string, translations: Translations): void {
       for (const [language, result] of Object.entries(translations)) {
-        run('insert or replace into translations values (?, ?, ?)', text, language, result)
+        run(
+          'insert or replace into group_translations values (?, ?, ?, ?)',
+          groupId,
+          text,
+          language,
+          result,
+        )
       }
     },
 
