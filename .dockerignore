@@ -7,3 +7,8 @@ data
 .env.*
 
 Design Common Ground.zip
+
+# Submission media and local video projects are not part of the runtime image.
+submission
+brag-output*
+brag-launch

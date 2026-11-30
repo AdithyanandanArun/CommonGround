@@ -280,7 +280,7 @@ export const en = {
   startBody: 'Create a group for the people you plan with, or try the demo family first. The demo shows how it works, but it cannot store keys.',
   createVoiceNote: 'Voice needs a Sarvam key for your group. You can add it right after you create the group, in the conversation or in Group settings.',
   voiceSetupTitle: 'Voice',
-  voiceSetupNeedsSetup: 'Voice is not set up for this group yet.',
+  voiceSetupNeedsSetup: 'Speech recognition needs a configured Sarvam API key.',
   voiceSetupAdminCompact: 'Paste your Sarvam API key once to turn on speaking and spoken playback for this group.',
   voiceSetupMemberHint: 'Voice is not set up for this group yet. Ask the group admin to add a Sarvam key in Group settings. You can still type.',
   voiceSetupDemoHint: 'The demo cannot store keys, because its people are shared. Create your own group to set up voice.',

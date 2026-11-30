@@ -6,7 +6,7 @@ You leave a group chat with one plan and return to a different one. The messages
 
 Common Ground is a voice-first coordination prototype for small groups: friends planning a trip, students working together, volunteers organising an event, or families sharing responsibilities. It turns spoken discussion into explicit arrangements, tracks agreement on each version, and explains important changes when someone returns.
 
-Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. The hackathon preview is hosted on Render Free. Real outbound calling remains deferred.
+Built for the **Scaler × Wispr Flow hackathon**. This README describes the implementation as of **30 November 2026**. The hackathon preview is hosted on Render Free: **https://common-ground-main.onrender.com/**. Real outbound calling remains deferred.
 
 ## The core flow
 
@@ -32,7 +32,7 @@ The family appointment is a prepared demo scenario, not a restriction on who can
 | Summaries | Formal-plan summaries use current decision state and approving members directly. Ordinary chat can use checked AI summaries, with a grounded fallback |
 | Catch-up | Server-backed absence snapshots across devices, with local fallback, important missed changes, additional approvals, no automatic replay on unchanged return, and explicit full-plan playback |
 | Read status | Persistent unread counts per group membership. Opening an active conversation marks its displayed messages read; other-group counts refresh periodically |
-| Interface | Responsive dark Y2K theme: charcoal chrome, lilac controls and lime confirmations, central Conversation/Decisions/Phone/Members tabs and compact decision cards with expandable details |
+| Interface | Responsive navy-blue and warm-white theme with soft surfaces, central Conversation/Decisions/Phone/Members tabs and compact decision cards with expandable details |
 | Settings | General profile, language and playback preferences; group-specific phone consent and deletion through the header information button |
 | Phone preview | Member read/acknowledgement status and consent-based simulated calls. No real call is placed by the **Call (demo)** button |
 | Storage | SQLite for accounts and group state, original WAV recordings on disk, configurable retention, a persistent Docker volume and offline backup/restore tools |
@@ -53,7 +53,7 @@ Open **http://localhost:3000**. A fresh browser starts at login/signup. After lo
 
 Docker stores the database and recordings in the `app-data` volume. Stopping or restarting the app preserves that volume.
 
-Without external keys, local accounts, groups, typing, prepared demo phrases, rule-based interpretation, decisions, inline responses and simulated calls work. Natural speech recognition requires a team or group Sarvam key. Automatic Sarvam translation uses the team key. Browser speech can provide playback when the device has a matching language voice.
+Without external keys, local accounts, groups, typing, prepared demo phrases, rule-based interpretation, decisions, inline responses and simulated calls work. The interface explicitly states that speech recognition needs a configured Sarvam API key. Judges do not need to supply keys to start the app or use this reduced-functionality path. Natural speech recognition requires a team or group Sarvam key. Automatic Sarvam translation uses the team key. Browser speech can provide playback when the device has a matching language voice.
 
 ## Enable the full voice flow
 
@@ -67,7 +67,7 @@ docker compose up --build -d --force-recreate
 
 For bring-your-own-key setup, set `GROUP_KEYS_ENCRYPTION_KEY` in the server environment to the output of `openssl rand -base64 32`. Keep it unchanged across restarts so saved group keys remain readable. Group admins can then create a group and save a Sarvam key from its voice setup. One key covers transcription and spoken playback for the group. The server encrypts it at rest and never sends it back to the browser. The prepared demo uses the team key when configured.
 
-The public Render Free preview can reset accounts, recordings and saved group keys after idle periods, restarts or redeploys.
+The public Render Free preview can take about a minute to wake after 15 minutes idle. Its ephemeral filesystem can reset accounts, recordings and saved group keys after spin-downs, restarts or redeploys. It is a hackathon preview, not durable production storage.
 
 The Sarvam integration uses:
 
@@ -140,7 +140,7 @@ For live reload, run `npm run dev` and `npm run dev:web` in separate terminals, 
 
 Current verification:
 
-- **198 automated tests** covering the decision engine, API, local accounts, speech adapters, recording encoding, translation handling, conversation repair, inline responses, summaries and missed updates.
+- **233 automated tests** covering the decision engine, API, local accounts, speech adapters, recording encoding, translation handling, conversation repair, inline responses, summaries and missed updates.
 - Type checking and production builds pass.
 - Desktop/mobile browser checks cover 360–1500px layouts, navigation/focus, recording review, profiles/invites, responses, unread badges and simplified decision cards.
 - Live synthetic checks exercised Malayalam audio from an English-profile member, translated delivery and generated audio in all four supported languages. Team testing has also exposed real conversation cases that now have regression coverage.
@@ -175,8 +175,9 @@ The tools validate database integrity and referenced recordings, refuse a runnin
 
 - [ ] Test on real phones with multiple people: accents, names/dates, negation, mixed speech, microphone denial, service limits, interrupted connections and autoplay recovery.
 - [ ] Have a teammate run the latest clean clone with Docker, first without keys and then with the team speech key.
-- [ ] Prepare the demo video and text-readable PDF deck, check the official rules and submit.
-- [ ] Hosting, hosted identity/email verification and real outbound calling remain deliberately deferred.
+- [ ] Review the updated demo video and text-readable PDF deck, check the official rules and submit.
+- [x] Public hackathon preview hosted on Render Free at https://common-ground-main.onrender.com/.
+- [ ] Hosted identity/email verification and real outbound calling remain deferred.
 
 Interface dictionaries cover English, Malayalam, Hindi and Tamil, including the newer settings, account, summary and decision controls. Native-speaker review is still useful; server diagnostic errors and user-authored history can remain in their original language.
 
