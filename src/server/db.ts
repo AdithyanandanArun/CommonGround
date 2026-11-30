@@ -67,6 +67,16 @@ create table if not exists dial_in_pins (
   created_at text not null
 );
 create index if not exists dial_in_pins_open on dial_in_pins(closed_at, expires_at);
+-- Public sign-in. An account is an opaque id mapped from the provider's user id; the provider id is
+-- never sent to clients. Application sessions are opaque nonces stored only as hashes.
+create table if not exists accounts (
+  id text primary key, subject text not null unique, created_at text not null
+);
+create table if not exists access_sessions (
+  token_hash text primary key, account_id text not null references accounts(id) on delete cascade,
+  created_at text not null, expires_at text not null, revoked_at text
+);
+create index if not exists access_sessions_account on access_sessions(account_id);
 create table if not exists dial_in_calls (
   call_uuid text primary key, group_id text, member_id text, decision_id text, version integer,
   pin_id text, language text not null default 'en', step text not null, status text not null,
@@ -88,6 +98,11 @@ export function openDatabase(path: string): DatabaseSync {
     db.exec('update members set profile_id = id where profile_id is null')
   }
   db.exec('create index if not exists members_profile on members(profile_id)')
+  const groupColumns = db.prepare('pragma table_info(groups)').all() as { name: string }[]
+  if (!groupColumns.some((column) => column.name === 'owner_account_id')) {
+    db.exec('alter table groups add column owner_account_id text')
+  }
+  db.exec('create index if not exists groups_owner on groups(owner_account_id)')
   const callColumns = db.prepare('pragma table_info(dial_in_calls)').all() as { name: string }[]
   if (!callColumns.some((column) => column.name === 'turn')) {
     db.exec('alter table dial_in_calls add column turn integer not null default 1')

@@ -53,6 +53,7 @@ import {
   type SettingKey,
   type Suggestion,
 } from '../shared/api'
+import { createSecretBox, isSealed } from './access'
 import { transaction } from './db'
 import { HttpError, badRequest, conflict, forbidden, notFound } from './errors'
 import {
@@ -74,6 +75,9 @@ export type ServiceOptions = {
   publicBaseUrl?: string
   // Inbound Vobiz dial-in. Needs publicBaseUrl as well; the auth token verifies callbacks.
   vobizInbound?: { number: string; authToken: string }
+  // Public sign-up mode. Team-wide provider keys, the shared dial-in line and real outgoing calls are all
+  // switched off; groups use only keys they saved themselves, sealed at rest with this 32-byte key.
+  publicMode?: { groupKeysEncryptionKey: Buffer }
   callDelayMs?: number
   fetchImpl?: typeof fetch
   now?: () => Date
@@ -85,6 +89,8 @@ export type ServiceOptions = {
 export type InboundInput = { callUuid: string; event: string; to: string; digits: string; speech: string; turn?: number }
 
 const MAX_MEMBERS = 30
+const MAX_DEMOS_PER_ACCOUNT = 5
+const SECRET_SETTINGS: SettingKey[] = ['wispr_api_key', 'anthropic_api_key', 'sarvam_api_key', 'openrouter_api_key', 'vobiz_auth_id', 'vobiz_auth_token']
 const SIMULATED_RING_MS = 15 * 60 * 1000
 
 export function createService(options: ServiceOptions) {
@@ -104,15 +110,32 @@ export function createService(options: ServiceOptions) {
   const speechCache = new Map<string, { audios: string[]; expires: number }>()
   const speechPending = new Map<string, Promise<{ audios: string[] }>>()
   let speechCacheBytes = 0
-  const sarvamEnvKey = options.sarvamApiKey?.trim()
+  const publicMode = Boolean(options.publicMode)
+  const secretBox = options.publicMode ? createSecretBox(options.publicMode.groupKeysEncryptionKey) : undefined
+  const sarvamEnvKey = publicMode ? undefined : options.sarvamApiKey?.trim()
   const sarvamFetch = options.sarvamFetch ?? fetchImpl
 
   const audioPath = (messageId: string) => join(audioDir, `${messageId}.wav`)
 
+  // Saved values for a group, readable. A sealed value that cannot be opened (no key, wrong key, moved to
+  // another group) counts as not set and is never returned as text. Older plaintext values still work.
+  function savedSettings(groupId: string): Partial<Record<SettingKey, string>> {
+    const result: Partial<Record<SettingKey, string>> = {}
+    for (const [key, value] of Object.entries(store.settings(groupId)) as [SettingKey, string][]) {
+      if (!isSealed(value)) result[key] = value
+      else {
+        const opened = secretBox?.open(groupId, key, value)
+        if (opened) result[key] = opened
+      }
+    }
+    return result
+  }
+
+  // Public mode never merges the deployment's own keys, so team credentials cannot serve a public group.
   function settingsOf(groupId: string) {
     return {
-      ...store.settings(groupId),
-      ...(options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}),
+      ...savedSettings(groupId),
+      ...(!publicMode && options.anthropicApiKey?.trim() ? { anthropic_api_key: options.anthropicApiKey.trim() } : {}),
       ...(sarvamEnvKey ? { sarvam_api_key: sarvamEnvKey } : {}),
     }
   }
@@ -174,7 +197,9 @@ export function createService(options: ServiceOptions) {
     }
   }
 
+  // Real outgoing calls dial numbers anyone in a public group typed in, so they stay off in public mode.
   function vobizConfig(groupId: string) {
+    if (publicMode) return undefined
     const settings = settingsOf(groupId)
     const authId = settings.vobiz_auth_id
     const authToken = settings.vobiz_auth_token
@@ -200,7 +225,7 @@ export function createService(options: ServiceOptions) {
       build('wispr', missing('wispr_api_key')),
       build('llm', missing('anthropic_api_key')),
       build('openrouter', missing('openrouter_api_key')),
-      build('vobiz', [
+      build('vobiz', publicMode ? ['unavailable'] : [
         ...missing('vobiz_auth_id', 'vobiz_auth_token', 'vobiz_from_number'),
         ...(publicBaseUrl ? [] : ['PUBLIC_BASE_URL']),
       ]),
@@ -464,7 +489,7 @@ export function createService(options: ServiceOptions) {
     store.event(groupId, member.id, body.kind, { messageId: message.id, decisionId }, at)
   }
 
-  const inbound = options.vobizInbound && publicBaseUrl
+  const inbound = !publicMode && options.vobizInbound && publicBaseUrl
     ? {
         number: options.vobizInbound.number,
         authToken: options.vobizInbound.authToken,
@@ -1055,10 +1080,39 @@ export function createService(options: ServiceOptions) {
     }
   }
 
+  // Demo personas belong to one account and stay inside their demo: no joining, creating or listing
+  // across groups from a persona, and no joining a demo through its invite.
+  function leaveDemoOut(member: MemberRow): void {
+    if (publicMode && store.group(member.groupId)?.isDemo) throw forbidden('Demo people stay inside the demo')
+  }
+
+  function openInvite(inviteCode: string) {
+    const group = store.groupByInvite(inviteCode)
+    if (publicMode && group?.isDemo) throw notFound('Invite not found')
+    return group
+  }
+
+  async function removeGroup(groupId: string): Promise<void> {
+    for (const id of store.audioIds(groupId)) await rm(audioPath(id), { force: true })
+    await rm(join(speechDir, groupId), { recursive: true, force: true })
+    store.deleteGroup(groupId)
+  }
+
   return {
     store,
     state,
     settingsOf,
+    publicMode,
+    openInvite,
+
+    accountFor: (subject: string): string => store.accountForSubject(subject, stamp()),
+
+    // The people a signed-in account is in. Demo personas are never listed: they open only from /api/demo.
+    accountSessions: (accountId: string): Session[] => store.memberships(accountId).map(sessionFor),
+
+    // A membership token works only for the account that owns that membership (or the demo's creator).
+    memberBelongs: (member: MemberRow, accountId: string): boolean =>
+      member.profileId === accountId || store.groupOwner(member.groupId) === accountId,
     vobizConfig,
     audioPath,
 
@@ -1101,16 +1155,19 @@ export function createService(options: ServiceOptions) {
     },
 
     profiles(member: MemberRow) {
+      leaveDemoOut(member)
       const unique = new Map(store.contacts(member.profileId).map((contact) => [contact.profileId, contact]))
       return [...unique.values()].map((contact) => ({ id: contact.profileId, name: contact.name, language: contact.language }))
     },
 
     myGroups(member: MemberRow) {
+      leaveDemoOut(member)
       return store.memberships(member.profileId).map(sessionFor)
     },
 
     joinWithProfile(member: MemberRow, inviteCode: string): Session {
-      const group = store.groupByInvite(inviteCode)
+      leaveDemoOut(member)
+      const group = openInvite(inviteCode)
       if (!group) throw notFound('Invite not found')
       const existing = store.memberships(member.profileId).find((entry) => entry.groupId === group.id)
       if (existing) return sessionFor(existing)
@@ -1119,6 +1176,7 @@ export function createService(options: ServiceOptions) {
     },
 
     createGroupAs(member: MemberRow, groupName: string): Session {
+      leaveDemoOut(member)
       return transaction(db, () => {
         const group = store.createGroup(groupName, false, stamp())
         return sessionFor(store.createMember({ ...member, groupId: group.id, isAdmin: true, callOpptIn: false }, stamp()))
@@ -1126,6 +1184,7 @@ export function createService(options: ServiceOptions) {
     },
 
     createGroupWithProfiles(member: MemberRow, groupName: string, profileIds: string[]): Session {
+      leaveDemoOut(member)
       const ids = [...new Set(profileIds)].filter((id) => id !== member.profileId)
       if (!ids.length) throw badRequest('Select at least one person')
       if (ids.length + 1 > MAX_MEMBERS) throw badRequest('Too many members')
@@ -1148,6 +1207,7 @@ export function createService(options: ServiceOptions) {
       language: Language
       phone?: string
       callOptIn: boolean
+      profileId?: string
     }): Session {
       return transaction(db, () => {
         const group = store.createGroup(input.groupName, false, stamp())
@@ -1159,6 +1219,7 @@ export function createService(options: ServiceOptions) {
             phone: input.phone,
             callOpptIn: input.callOptIn,
             isAdmin: true,
+            profileId: input.profileId,
           },
           stamp(),
         )
@@ -1172,9 +1233,15 @@ export function createService(options: ServiceOptions) {
       language: Language
       phone?: string
       callOptIn: boolean
+      profileId?: string
     }): Session {
-      const group = store.groupByInvite(input.inviteCode)
+      const group = openInvite(input.inviteCode)
       if (!group) throw notFound('Invite not found')
+      // A signed-in account is one person in a group: joining again opens the membership it already has.
+      const existing = input.profileId
+        ? store.memberships(input.profileId).find((entry) => entry.groupId === group.id)
+        : undefined
+      if (existing) return sessionFor(existing)
       if (store.members(group.id).length >= MAX_MEMBERS) throw conflict('This group is full')
       return commit(group.id, () =>
         sessionFor(
@@ -1186,6 +1253,7 @@ export function createService(options: ServiceOptions) {
               phone: input.phone,
               callOpptIn: input.callOptIn,
               isAdmin: false,
+              profileId: input.profileId,
             },
             stamp(),
           ),
@@ -1288,9 +1356,15 @@ export function createService(options: ServiceOptions) {
 
     saveSettings(member: MemberRow, values: Partial<Record<SettingKey, string>>): void {
       if (!member.isAdmin) throw forbidden('Only the admin can change keys')
+      if (publicMode && Object.entries(values).some(([key, value]) => key.startsWith('vobiz_') && value)) {
+        throw badRequest('Phone calls are not available on this service')
+      }
       commit(member.groupId, () => {
         for (const [key, value] of Object.entries(values)) {
-          store.saveSetting(member.groupId, key as SettingKey, value)
+          const sealed = value && secretBox && SECRET_SETTINGS.includes(key as SettingKey)
+            ? secretBox.seal(member.groupId, key, value)
+            : value
+          store.saveSetting(member.groupId, key as SettingKey, sealed)
         }
       })
       if (values.openrouter_api_key) {
@@ -1354,18 +1428,23 @@ export function createService(options: ServiceOptions) {
 
     async cleanup(): Promise<void> {
       const before = new Date(now().getTime() - 24 * 60 * 60 * 1000).toISOString()
-      for (const groupId of store.expiredDemoGroups(before)) {
-        for (const id of store.audioIds(groupId)) await rm(audioPath(id), { force: true })
-        await rm(join(speechDir, groupId), { recursive: true, force: true })
-        store.deleteGroup(groupId)
-      }
+      for (const groupId of store.expiredDemoGroups(before)) await removeGroup(groupId)
       store.deleteDialInBefore(before)
+      store.purgeAccessSessions(before)
     },
 
-    async createDemo(): Promise<Session[]> {
+    // In public mode the demo belongs to the account that made it. Each account keeps a handful; the
+    // oldest is cleared to make room so a judge can always start another.
+    async createDemo(ownerAccountId?: string): Promise<Session[]> {
+      if (ownerAccountId) {
+        const owned = store.demoGroupsOwnedBy(ownerAccountId)
+        for (const groupId of owned.slice(0, Math.max(0, owned.length - (MAX_DEMOS_PER_ACCOUNT - 1)))) {
+          await removeGroup(groupId)
+        }
+      }
       const at = stamp()
       const { sessions, texts, groupId } = transaction(db, () => {
-        const group = store.createGroup('Ammini’s hospital visit', true, at)
+        const group = store.createGroup('Ammini’s hospital visit', true, at, ownerAccountId)
         const members = new Map(
           demoMembers.map((entry) => [
             entry.key as string,

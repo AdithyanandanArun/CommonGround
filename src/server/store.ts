@@ -92,7 +92,7 @@ export type DialInCallRow = {
 
 type Row = Record<string, any>
 
-const hash = (token: string) => createHash('sha256').update(token).digest('hex')
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
 export function createStore(db: DatabaseSync) {
   const all = (sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as Row[]
@@ -192,7 +192,7 @@ export function createStore(db: DatabaseSync) {
   })
 
   return {
-    createGroup(name: string, isDemo: boolean, at: string): GroupRow {
+    createGroup(name: string, isDemo: boolean, at: string, ownerAccountId?: string): GroupRow {
       const group = {
         id: randomUUID(),
         name,
@@ -200,15 +200,74 @@ export function createStore(db: DatabaseSync) {
         isDemo,
       }
       run(
-        'insert into groups values (?, ?, ?, ?, ?)',
+        'insert into groups (id, name, invite_code, is_demo, created_at, owner_account_id) values (?, ?, ?, ?, ?, ?)',
         group.id,
         name,
         group.inviteCode,
         isDemo ? 1 : 0,
         at,
+        ownerAccountId ?? null,
       )
       return group
     },
+
+    // Only set for public demo groups: the one account whose sign-in may open the demo personas.
+    groupOwner: (id: string): string | undefined =>
+      get('select owner_account_id from groups where id = ?', id)?.owner_account_id ?? undefined,
+
+    demoGroupsOwnedBy: (accountId: string) =>
+      all(
+        'select id from groups where is_demo = 1 and owner_account_id = ? order by created_at, rowid',
+        accountId,
+      ).map((row) => row.id as string),
+
+    accountForSubject(subject: string, at: string): string {
+      const found = get('select id from accounts where subject = ?', subject)
+      if (found) return found.id as string
+      const id = randomUUID()
+      run('insert into accounts (id, subject, created_at) values (?, ?, ?)', id, subject, at)
+      return id
+    },
+
+    accountExists: (id: string) => Boolean(get('select id from accounts where id = ?', id)),
+
+    createAccessSession(accountId: string, at: string, expiresAt: string): string {
+      const token = randomBytes(32).toString('base64url')
+      run(
+        'insert into access_sessions (token_hash, account_id, created_at, expires_at, revoked_at) values (?, ?, ?, ?, null)',
+        hashToken(token),
+        accountId,
+        at,
+        expiresAt,
+      )
+      return token
+    },
+
+    accessSession(token: string, at: string): { hash: string; accountId: string } | undefined {
+      const key = hashToken(token)
+      const row = get(
+        'select account_id from access_sessions where token_hash = ? and revoked_at is null and expires_at > ?',
+        key,
+        at,
+      )
+      return row ? { hash: key, accountId: row.account_id as string } : undefined
+    },
+
+    isAccessSessionLive(tokenHash: string, at: string): boolean {
+      return Boolean(
+        get(
+          'select 1 as live from access_sessions where token_hash = ? and revoked_at is null and expires_at > ?',
+          tokenHash,
+          at,
+        ),
+      )
+    },
+
+    revokeAccessSession: (tokenHash: string, at: string) =>
+      run('update access_sessions set revoked_at = ? where token_hash = ? and revoked_at is null', at, tokenHash),
+
+    purgeAccessSessions: (before: string) =>
+      run('delete from access_sessions where expires_at < ? or (revoked_at is not null and revoked_at < ?)', before, before),
 
     group: (id: string) => {
       const row = get('select * from groups where id = ?', id)
@@ -275,14 +334,14 @@ export function createStore(db: DatabaseSync) {
 
     createSession(memberId: string): string {
       const token = randomBytes(32).toString('base64url')
-      run('insert into sessions values (?, ?)', hash(token), memberId)
+      run('insert into sessions values (?, ?)', hashToken(token), memberId)
       return token
     },
 
     memberByToken(token: string): MemberRow | undefined {
       const row = get(
         'select m.* from sessions s join members m on m.id = s.member_id where s.token_hash = ?',
-        hash(token),
+        hashToken(token),
       )
       return row && toMember(row)
     },

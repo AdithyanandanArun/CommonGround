@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { isE164 } from '../calls/vobiz'
+import { publicAuthFromEnv } from './access'
 import { createApp } from './app'
 import { openDatabase } from './db'
 
@@ -24,14 +25,24 @@ if (inboundNumber && !vobizInbound) {
   console.warn('Vobiz dial-in is disabled: check VOBIZ_INBOUND_NUMBER (E.164), VOBIZ_AUTH_TOKEN and PUBLIC_BASE_URL')
 }
 
+// Public sign-up (PUBLIC_SIGNUP=true) needs SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and GROUP_KEYS_ENCRYPTION_KEY,
+// and stops the server from starting without them. In that mode the team-wide SARVAM_API_KEY, ANTHROPIC_API_KEY
+// and the shared Vobiz dial-in line are never used: each group brings its own keys.
+const publicAuth = publicAuthFromEnv(process.env)
+if (publicAuth) {
+  const ignored = ['SARVAM_API_KEY', 'ANTHROPIC_API_KEY', 'VOBIZ_INBOUND_NUMBER', 'VOBIZ_AUTH_TOKEN'].filter((name) => process.env[name]?.trim())
+  if (ignored.length) console.warn(`Public mode ignores ${ignored.join(', ')}`)
+}
+
 const db = openDatabase(join(dataDir, 'common-ground.db'))
 const { app, service } = await createApp({
   db,
   dataDir,
   publicBaseUrl,
-  vobizInbound,
-  anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-  sarvamApiKey: process.env.SARVAM_API_KEY,
+  publicAuth,
+  vobizInbound: publicAuth ? undefined : vobizInbound,
+  anthropicApiKey: publicAuth ? undefined : process.env.ANTHROPIC_API_KEY,
+  sarvamApiKey: publicAuth ? undefined : process.env.SARVAM_API_KEY,
   webDir: 'dist/web',
   trustProxy: process.env.TRUST_PROXY === 'true',
 })

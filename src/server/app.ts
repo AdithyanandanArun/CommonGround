@@ -9,13 +9,16 @@ import { inboundFallbackXml, inboundResponseXml, type InboundTurn } from '../cal
 import { canSpeak, gatherXml, hangupXml, sayAndHangupXml, verifyVobizCallback, verifyVobizSignature } from '../calls/vobiz'
 import { SETTING_KEYS, type SettingKey, type SocketEvent } from '../shared/api'
 import { HttpError, badRequest, forbidden } from './errors'
+import { assertSameSite, createAccess, createCookies, normalizeCode, normalizeDestination, type Channel, type PublicAuthOptions } from './access'
 import { createService, type ServiceOptions } from './service'
 import type { CallRow, MemberRow } from './store'
 import * as validate from './validate'
 
-export type AppOptions = Omit<ServiceOptions, 'onChange' | 'isOnline'> & {
+export type AppOptions = Omit<ServiceOptions, 'onChange' | 'isOnline' | 'publicMode'> & {
   webDir?: string
   trustProxy?: boolean
+  // Public sign-up. Absent means the private/local behaviour, unchanged.
+  publicAuth?: PublicAuthOptions
 }
 
 type IdParams = { Params: { id: string } }
@@ -53,6 +56,13 @@ export async function createApp(options: AppOptions) {
     trustProxy: options.trustProxy ?? false,
   })
   const sockets = new Map<string, Set<WebSocket>>()
+  // Open sockets by application session (public mode), so sign-out and expiry can close them.
+  const accessSockets = new Map<string, Set<WebSocket>>()
+  const nowMs = () => (options.now ?? (() => new Date()))().getTime()
+  const access = options.publicAuth
+    ? createAccess({ ...options.publicAuth, fetchImpl: options.publicAuth.fetchImpl ?? options.fetchImpl }, options.now)
+    : undefined
+  const cookies = options.publicAuth ? createCookies(options.publicAuth) : undefined
   const pendingGroups = new Set<string>()
   let closed = false
 
@@ -74,6 +84,7 @@ export async function createApp(options: AppOptions) {
 
   const service = createService({
     ...options,
+    publicMode: options.publicAuth && { groupKeysEncryptionKey: options.publicAuth.groupKeysEncryptionKey },
     onChange: broadcast,
     isOnline: (memberId) => Boolean(sockets.get(memberId)?.size),
   })
@@ -89,8 +100,22 @@ export async function createApp(options: AppOptions) {
     },
   )
 
+  const closeAccessSockets = (hash: string) => {
+    for (const socket of accessSockets.get(hash) ?? []) socket.close(4401, 'Please sign in again')
+    accessSockets.delete(hash)
+  }
+  // Sessions can also end by expiry; drop their sockets within a minute.
+  const sweeper = access
+    ? setInterval(() => {
+        const at = new Date(nowMs()).toISOString()
+        for (const hash of [...accessSockets.keys()]) if (!service.store.isAccessSessionLive(hash, at)) closeAccessSockets(hash)
+      }, 30_000)
+    : undefined
+  sweeper?.unref()
+
   app.addHook('preClose', async () => {
     closed = true
+    if (sweeper) clearInterval(sweeper)
   })
 
   app.addHook('onSend', async (_request, reply) => {
@@ -114,10 +139,24 @@ export async function createApp(options: AppOptions) {
     return typeof query.token === 'string' ? query.token : ''
   }
 
+  // The signed-in application session (public mode only), from the HttpOnly cookie.
+  const sessionOf = (request: FastifyRequest) => {
+    const cookie = cookies?.read(request)
+    return cookie ? service.store.accessSession(cookie, new Date(nowMs()).toISOString()) : undefined
+  }
+
+  const accountOf = (request: FastifyRequest): string => {
+    const session = sessionOf(request)
+    if (!session) throw new HttpError(401, 'Please sign in again')
+    return session.accountId
+  }
+
+  // Public mode: a membership token only works together with a live session of the account it belongs to.
   const me = (request: FastifyRequest): MemberRow => {
     const token = tokenOf(request)
     const member = token ? service.store.memberByToken(token) : undefined
     if (!member) throw new HttpError(401, 'Please join the group again')
+    if (access && !service.memberBelongs(member, accountOf(request))) throw new HttpError(401, 'Please sign in again')
     return member
   }
 
@@ -126,10 +165,72 @@ export async function createApp(options: AppOptions) {
 
   app.get('/api/health', async () => ok)
 
-  app.post('/api/demo', strict, async () => ({ sessions: await service.createDemo() }))
+  const publicAccess = { enabled: Boolean(access), smsEnabled: Boolean(access?.smsEnabled) }
+
+  app.get('/api/access', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    const session = sessionOf(request)
+    return session
+      ? { ...publicAccess, signedIn: true, accountId: session.accountId }
+      : { ...publicAccess, signedIn: false }
+  })
+
+  const channelOf = (body: Record<string, unknown>): Channel => {
+    if (body.channel !== 'email' && body.channel !== 'sms') throw badRequest('Invalid channel')
+    return body.channel
+  }
+  const unavailable = () => new HttpError(404, 'Not found')
+
+  app.post('/api/access/code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!access) throw unavailable()
+    assertSameSite(request, options.publicBaseUrl)
+    const body = validate.asBody(request.body)
+    const channel = channelOf(body)
+    reply.header('cache-control', 'no-store')
+    await access.requestCode(channel, normalizeDestination(channel, body.destination))
+    return ok
+  })
+
+  app.post('/api/access/verify', { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!access || !cookies) throw unavailable()
+    assertSameSite(request, options.publicBaseUrl)
+    const body = validate.asBody(request.body)
+    const channel = channelOf(body)
+    const subject = await access.verifyCode(channel, normalizeDestination(channel, body.destination), normalizeCode(body.code))
+    const accountId = service.accountFor(subject)
+    // A fresh nonce on every sign-in; any session this browser held before is ended.
+    const previous = sessionOf(request)
+    const at = new Date(nowMs())
+    if (previous) {
+      service.store.revokeAccessSession(previous.hash, at.toISOString())
+      closeAccessSockets(previous.hash)
+    }
+    const token = service.store.createAccessSession(accountId, at.toISOString(), new Date(at.getTime() + cookies.ttlMs).toISOString())
+    cookies.set(request, reply, token)
+    reply.header('cache-control', 'no-store')
+    return { accountId, sessions: service.accountSessions(accountId) }
+  })
+
+  app.post('/api/access/sign-out', async (request, reply) => {
+    if (!access || !cookies) return ok
+    assertSameSite(request, options.publicBaseUrl)
+    const session = sessionOf(request)
+    if (session) {
+      service.store.revokeAccessSession(session.hash, new Date(nowMs()).toISOString())
+      closeAccessSockets(session.hash)
+    }
+    cookies.clear(request, reply)
+    reply.header('cache-control', 'no-store')
+    return ok
+  })
+
+  app.post('/api/demo', strict, async (request) => ({
+    sessions: await service.createDemo(access ? accountOf(request) : undefined),
+  }))
 
   app.post('/api/groups', strict, async (request) => {
     const body = validate.asBody(request.body)
+    const accountId = access ? accountOf(request) : undefined
     if (request.headers.authorization) return service.createGroupAs(me(request), validate.text(body, 'groupName', 60))
     return service.createGroup({
       groupName: validate.text(body, 'groupName', 60),
@@ -137,18 +238,21 @@ export async function createApp(options: AppOptions) {
       language: validate.language(body),
       phone: validate.phone(body),
       callOptIn: validate.flag(body, 'callOptIn'),
+      profileId: accountId,
     })
   })
 
   app.get<{ Params: { code: string } }>('/api/invites/:code', strict, async (request) => {
-    const group = service.store.groupByInvite(request.params.code)
+    const group = service.openInvite(request.params.code)
     if (!group) throw new HttpError(404, 'Invite not found')
     return { groupName: group.name }
   })
 
   app.post('/api/join', strict, async (request) => {
     const body = validate.asBody(request.body)
+    const accountId = access ? accountOf(request) : undefined
     return service.join({
+      profileId: accountId,
       inviteCode: validate.text(body, 'inviteCode', 64),
       name: validate.text(body, 'name', 40),
       language: validate.language(body),
@@ -447,10 +551,34 @@ export async function createApp(options: AppOptions) {
       socket.close(4401, 'Please join the group again')
       return
     }
+    // Public mode: the socket must belong to a live session of the member's own account.
+    let sessionHash: string | undefined
+    if (access) {
+      try {
+        assertSameSite(request, options.publicBaseUrl)
+      } catch {
+        socket.close(4403, 'Request not allowed')
+        return
+      }
+      const session = sessionOf(request)
+      if (!session || !service.memberBelongs(member, session.accountId)) {
+        socket.close(4401, 'Please sign in again')
+        return
+      }
+      sessionHash = session.hash
+      const bound = accessSockets.get(sessionHash) ?? new Set<WebSocket>()
+      accessSockets.set(sessionHash, bound)
+      bound.add(socket)
+    }
     const open = sockets.get(member.id) ?? new Set<WebSocket>()
     sockets.set(member.id, open)
     open.add(socket)
     const remove = () => {
+      if (sessionHash) {
+        const bound = accessSockets.get(sessionHash)
+        bound?.delete(socket)
+        if (bound?.size === 0) accessSockets.delete(sessionHash)
+      }
       open.delete(socket)
       if (open.size === 0) sockets.delete(member.id)
       broadcast(member.groupId)
